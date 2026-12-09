@@ -10,6 +10,7 @@ needs, since a number cannot carry an injection.
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -87,6 +88,18 @@ State = Mapping[Value, Interval]
 
 def _times(a: float, b: float) -> float:
     return 0.0 if a == 0 or b == 0 else a * b
+
+
+def _constant(value: float) -> Interval:
+    """The interval of one numeric constant. An ``int`` beyond the float range, such as a
+    Diffie-Hellman prime, has no float: it saturates to the unbounded side of its sign, so
+    it stays proven numeric instead of stopping the analysis."""
+
+    try:
+        bound = float(value)
+    except OverflowError:
+        return Interval(sys.float_info.max, INF) if value > 0 else Interval(-INF, -sys.float_info.max)
+    return Interval(bound, bound)
 
 
 class RangeFacts:
@@ -178,7 +191,7 @@ class _RangeProblem(DataflowProblem[State]):
         if isinstance(instruction, Constant):
             value = instruction.value
             if isinstance(value, bool | int | float) and value == value:  # noqa: PLR0124 - NaN
-                return Interval(float(value), float(value))
+                return _constant(value)
             return None
         if isinstance(instruction, BinaryOp):
             left, right = state.get(instruction.left), state.get(instruction.right)
