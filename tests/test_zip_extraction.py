@@ -59,3 +59,28 @@ def test_cpython_keeps_a_crafted_archive_inside_a_fresh_directory(tmp_path: Path
 
     assert sorted(p.name for p in tmp_path.iterdir()) == ["fresh"]
     assert not (destination / "made_link").is_symlink()
+
+
+def test_a_zip_extraction_into_a_directory_that_may_hold_links_is_reported() -> None:
+    text = (
+        "import os, tempfile, zipfile\n"
+        "def unpack(path, destination, member):\n"
+        "    zipfile.ZipFile(path).extractall('/tmp/x')\n"
+        "    zipfile.ZipFile(path).extractall(destination)\n"
+        "    zipfile.ZipFile(path).extractall()\n"
+        "    zipfile.ZipFile(path).extract(member)\n"
+    )
+
+    assert lines(text) == [3, 4, 5, 6]
+
+
+def test_a_path_out_of_a_fresh_directory_is_reported() -> None:
+    text = (
+        "import os, tempfile, zipfile\n"
+        "def unpack(path, name):\n"
+        "    zipfile.ZipFile(path).extractall(os.path.join(tempfile.mkdtemp(), '..', 'x'))\n"
+        "    zipfile.ZipFile(path).extractall(os.path.join(tempfile.mkdtemp(), '/etc'))\n"
+        "    zipfile.ZipFile(path).extractall(os.path.join(tempfile.mkdtemp(), name))\n"
+    )
+
+    assert lines(text) == [3, 4, 5]
