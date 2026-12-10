@@ -1,0 +1,61 @@
+"""``unsafe-archive-extraction`` and ``zipfile``. CPython drops ``..`` components and
+absolute prefixes from member names and writes a link member as a plain file, but it
+follows a link the destination already holds: ``link/x`` lands where ``link`` points.
+An extraction into a directory that may hold a link is reported, and so are ``tarfile``
+and ``shutil.unpack_archive``."""
+
+from __future__ import annotations
+
+import io
+import os
+import stat
+import zipfile
+from pathlib import Path
+
+from coretrace_python import engine
+from coretrace_python.source import SourceManager
+
+PLUGINS = Path(__file__).resolve().parent.parent / "src" / "coretrace_python" / "bundled"
+
+
+def crafted_archive() -> zipfile.ZipFile:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for name in ("link/written.txt", "../dotdot.txt", "/absolute.txt", "a/../../nested.txt"):
+            archive.writestr(name, "x")
+        made = zipfile.ZipInfo("made_link")
+        made.external_attr = (stat.S_IFLNK | 0o777) << 16
+        archive.writestr(made, "../outside")
+    return zipfile.ZipFile(io.BytesIO(buffer.getvalue()))
+
+
+def extractions(text: str) -> list[tuple[int, str]]:
+    findings = engine.check(SourceManager().add_source("app/unpack.py", text), [PLUGINS])
+    return [(f.span.start_line, f.message) for f in findings if f.rule_id == "unsafe-archive-extraction"]
+
+
+def lines(text: str) -> list[int]:
+    return [line for line, _ in extractions(text)]
+
+
+def test_cpython_follows_a_link_the_destination_already_holds(tmp_path: Path) -> None:
+    (tmp_path / "outside").mkdir()
+    destination = tmp_path / "destination"
+    destination.mkdir()
+    os.symlink("../outside", destination / "link")
+
+    with crafted_archive() as archive:
+        archive.extractall(path=destination)
+
+    assert (tmp_path / "outside" / "written.txt").is_file()
+
+
+def test_cpython_keeps_a_crafted_archive_inside_a_fresh_directory(tmp_path: Path) -> None:
+    destination = tmp_path / "fresh"
+    destination.mkdir()
+
+    with crafted_archive() as archive:
+        archive.extractall(path=destination)
+
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["fresh"]
+    assert not (destination / "made_link").is_symlink()
