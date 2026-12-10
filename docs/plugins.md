@@ -88,7 +88,11 @@ class SensitiveLoggingPlugin(SymbolCallDetector):
 The shipped `dangerous-eval` and `weak-crypto` plugins are of this kind. `accepts(call, symbol, defs)`
 keeps only some calls; `describe(ctx, call, symbol, defs)` returns the `CallReport` (message and
 confidence) of one call, the rule's `message_template` and `confidence` by default, for a rule that
-tells its calls apart, as `unsafe-xml` does.
+tells its calls apart, as `unsafe-xml` does. `accepts_in(ctx, function, call, symbol)` judges a call
+with the function it is in: a detector that needs more than the call requires the analyses it reads
+and asks `ctx` for them. `readers(function, uses, value)` (`coretrace_python.ir.defuse`) gives where
+a value is read, with what reads it, from the function's SSA and its `DefUseAnalysis`: `weak-crypto`
+leaves out `hashlib.sha1().digest_size`, which hashes nothing.
 
 ### A detector of taint flows: `TaintDetector`
 
