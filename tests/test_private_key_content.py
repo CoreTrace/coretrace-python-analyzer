@@ -10,12 +10,23 @@ from coretrace_python.source import SourceManager
 
 PLUGINS = Path(__file__).resolve().parent.parent / "src" / "coretrace_python" / "bundled"
 
-# A throwaway P-256 key generated for these tests only.
+# Throwaway P-256 keys generated for these tests only, the second encrypted with the
+# legacy PEM headers (``Proc-Type``, ``DEK-Info``).
 PLAIN_KEY = (
     '-----BEGIN EC PRIVATE KEY-----\n'
     'MHcCAQEEIFqJVLiE+flHqOOuDYWNwCkORR/INNKUZJvDzSwyHoedoAoGCCqGSM49\n'
     'AwEHoUQDQgAEscmb0yjmehVZeIpuPptuigdfSAAtHTGVGOtInkOLTgCbIcgt8wJI\n'
     'd41q54Wn8Rv6X+EqWnVErfCVNEV6KhghCw==\n'
+    '-----END EC PRIVATE KEY-----\n'
+)
+LEGACY_ENCRYPTED_KEY = (
+    '-----BEGIN EC PRIVATE KEY-----\n'
+    'Proc-Type: 4,ENCRYPTED\n'
+    'DEK-Info: AES-128-CBC,806734EAAA5D8FB93A1E4527E9B55BFD\n'
+    '\n'
+    'QZ8Aht3rHdhumIBnmRjUMxJlIxyOA5W6R7Ulj8S3w8aBEEP6CiU/TlUy3f+wHArz\n'
+    'N9A31rZKAn5ntGg3feiGbHVPpRzdv9N0m0SRJ33KC7DkerWuJnYsjrgwTR6nO4mG\n'
+    'F3WWEAXEUF+eRzyYE1mUdTwjS99b6sa33+pF4deOPCY=\n'
     '-----END EC PRIVATE KEY-----\n'
 )
 
@@ -31,3 +42,7 @@ def private_keys(text: str) -> list[tuple[str, int]]:
 
 def test_a_private_key_with_its_content_is_reported() -> None:
     assert private_keys(f"KEY = {PLAIN_KEY!r}\n") == [("hardcoded-secret", 1)]
+
+
+def test_an_encrypted_private_key_with_pem_headers_is_reported() -> None:
+    assert private_keys(f"KEY = {LEGACY_ENCRYPTED_KEY!r}\n") == [("hardcoded-secret", 1)]
