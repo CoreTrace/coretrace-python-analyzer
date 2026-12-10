@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Secrets
+
+- A private key header with no key after it, such as a line compared with
+  `"-----BEGIN RSA PRIVATE KEY-----"`, is no longer reported as `hardcoded-secret`. A PEM
+  block that holds key content still is, with legacy encryption headers (`Proc-Type`,
+  `DEK-Info`) or line breaks written as `\n`; one whose content is a placeholder is not.
+
 ## 0.25.0 (2026-11-01)
 
 ### Compatibility and migration
