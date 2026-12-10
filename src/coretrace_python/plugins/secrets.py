@@ -304,7 +304,15 @@ DEFAULT_PATTERNS: tuple[SecretPattern, ...] = (
     SecretPattern("slack", r"\bxox[abpr]-[0-9]{10,}-[0-9A-Za-z-]{10,}"),
     SecretPattern("stripe", r"\b[sr]k_(live|test)_[0-9A-Za-z]{24,}\b"),
     SecretPattern("google", r"\bAIza[0-9A-Za-z_-]{35}\b"),
-    SecretPattern("private-key", r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
+    # A key's PEM block, not its header alone, which only names a format: the header, the
+    # legacy encryption headers (``Proc-Type``, ``DEK-Info``), then base64 content, its
+    # first run the secret. Line breaks may be written escaped (``\n``), as in .env files.
+    SecretPattern(
+        "private-key",
+        r"-----BEGIN [A-Z ]*PRIVATE KEY-----(?:\s|\\[nr])*"
+        r"(?:[A-Za-z][A-Za-z-]*:[^\n\\]*(?:\s|\\[nr])+)*"
+        r"(?P<secret>[A-Za-z0-9+/=]+)",
+    ),
     SecretPattern("jwt", r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b"),
     SecretPattern("sendgrid", r"\bSG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}\b"),
     SecretPattern("twilio", r"\bSK[0-9a-fA-F]{32}\b"),
