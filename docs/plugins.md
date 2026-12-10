@@ -92,7 +92,10 @@ tells its calls apart, as `unsafe-xml` does. `accepts_in(ctx, function, call, sy
 with the function it is in: a detector that needs more than the call requires the analyses it reads
 and asks `ctx` for them. `readers(function, uses, value)` (`coretrace_python.ir.defuse`) gives where
 a value is read, with what reads it, from the function's SSA and its `DefUseAnalysis`: `weak-crypto`
-leaves out `hashlib.sha1().digest_size`, which hashes nothing.
+leaves out `hashlib.sha1().digest_size`, which hashes nothing. `may_reach(function, start, end,
+avoiding)` tells whether one point may run after another, loops and exception edges included, unless
+a redefinition runs in between: `unsafe-archive-extraction` checks with it that nothing reached a
+fresh directory before a ZIP archive is extracted into it.
 
 ### A detector of taint flows: `TaintDetector`
 
