@@ -132,3 +132,9 @@ def test_a_link_made_in_a_fresh_directory_before_the_extraction_is_reported() ->
     )
 
     assert lines(text) == [7, 11, 17, 21, 25, 29]
+
+
+def test_a_reported_zip_extraction_names_the_link_it_may_follow() -> None:
+    ((_, message),) = extractions("import zipfile\ndef unpack(path, destination):\n    zipfile.ZipFile(path).extractall(destination)\n")
+
+    assert "may already hold a link" in message
