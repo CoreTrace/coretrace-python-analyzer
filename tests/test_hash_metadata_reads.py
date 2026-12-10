@@ -44,6 +44,12 @@ def test_the_digest_size_of_an_empty_hash_is_not_reported() -> None:
     assert weak_crypto(text) == []
 
 
+def test_reading_the_block_size_or_the_name_of_an_empty_hash_is_not_reported() -> None:
+    text = "from hashlib import md5, sha1\ndef sizes():\n    return md5().block_size, sha1().name\n"
+
+    assert weak_crypto(text) == []
+
+
 def test_a_salt_length_checked_against_the_digest_size_is_not_reported() -> None:
     text = "from hashlib import sha1\ndef check(salt):\n    assert len(salt) == sha1().digest_size\n"
 
