@@ -1,5 +1,7 @@
 """``weak-crypto`` reports a broken hash algorithm used to hash: ``hashlib.sha1(data)``,
-or an empty one that is updated, digested or passed on."""
+or an empty one that is updated, digested or passed on. ``hashlib.sha1().digest_size``
+only reads a property of the algorithm, such as the length of a salt, and hashes
+nothing."""
 
 from __future__ import annotations
 
@@ -34,3 +36,15 @@ def test_an_empty_hash_whose_size_is_read_and_which_is_then_updated_is_reported(
     text = "import hashlib\ndef f(data):\n    h = hashlib.sha1()\n    size = h.digest_size\n    h.update(data)\n    return size\n"
 
     assert weak_crypto(text) == [3]
+
+
+def test_the_digest_size_of_an_empty_hash_is_not_reported() -> None:
+    text = "import hashlib\nimport os\ndef salt():\n    return os.urandom(hashlib.sha1().digest_size)\n"
+
+    assert weak_crypto(text) == []
+
+
+def test_a_salt_length_checked_against_the_digest_size_is_not_reported() -> None:
+    text = "from hashlib import sha1\ndef check(salt):\n    assert len(salt) == sha1().digest_size\n"
+
+    assert weak_crypto(text) == []
