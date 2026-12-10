@@ -59,3 +59,11 @@ def test_a_header_compared_with_a_line_read_is_not_a_key() -> None:
     text = 'def is_rsa(fh):\n    return fh.readline()[:-1] == "-----BEGIN RSA PRIVATE KEY-----"\n'
 
     assert private_keys(text) == []
+
+
+def test_a_block_without_content_is_not_a_key() -> None:
+    assert private_keys('KEY = "-----BEGIN PRIVATE KEY-----\\n-----END PRIVATE KEY-----\\n"\n') == []
+
+
+def test_a_block_whose_content_is_a_placeholder_is_not_a_key() -> None:
+    assert private_keys('KEY = "-----BEGIN PRIVATE KEY-----\\n...\\n-----END PRIVATE KEY-----\\n"\n') == []
