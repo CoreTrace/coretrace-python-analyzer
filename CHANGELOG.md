@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Compatibility and migration
+
+- Plugin API, additive: `SymbolCallDetector.accepts_in(ctx, function, call, symbol)` judges
+  a detected call with the function it is in, from the analyses the detector requires, and
+  `coretrace_python.ir.defuse.readers(function, uses, value)` gives where a value is read,
+  with what reads it.
+
 ### Secrets
 
 - A private key header with no key after it, such as a line compared with
