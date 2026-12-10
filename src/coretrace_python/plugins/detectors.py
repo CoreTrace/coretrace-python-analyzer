@@ -130,7 +130,8 @@ class SymbolCallDetector(Plugin):
     """Report calls whose callee is one of ``symbols``, whatever name the file uses.
     A subclass that also requires ``CallGraphAnalysis`` sees derived call-chain symbols
     too (``tarfile.open(p).extractall`` is ``tarfile.open.extractall``); ``accepts``
-    lets it keep only some calls, such as those with a given keyword."""
+    lets it keep only some calls, such as those with a given keyword, and ``accepts_in``
+    judges a call with the function it is in, from the analyses the detector requires."""
 
     requires: ClassVar[frozenset[AnyAnalysis]] = frozenset({SSAAnalysis})
     rule_id: ClassVar[str]
@@ -140,6 +141,13 @@ class SymbolCallDetector(Plugin):
     confidence: ClassVar[Confidence] = Confidence.HIGH
 
     def accepts(self, call: Call, symbol: SymbolId, defs: Mapping[Value, Instruction]) -> bool:
+        return True
+
+    def accepts_in(self, ctx: PluginContext, function: nodes.Function, call: Call, symbol: SymbolId) -> bool:
+        """Whether to report ``call``, judged with ``function``, the function it is in: a
+        detector that needs more than the call, such as what reads its result
+        (``DefUseAnalysis``), requires those analyses and asks ``ctx`` for them."""
+
         return True
 
     def describe(
@@ -170,7 +178,7 @@ class SymbolCallDetector(Plugin):
                     symbol = symbols.get(instruction.callee)
                     if symbol is None or symbol not in self.symbols:
                         continue
-                    if not self.accepts(instruction, symbol, defs):
+                    if not self.accepts(instruction, symbol, defs) or not self.accepts_in(ctx, function, instruction, symbol):
                         continue
                     described = self.describe(ctx, instruction, symbol, defs)
                     findings.append(
