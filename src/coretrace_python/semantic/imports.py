@@ -30,11 +30,13 @@ class ImportTable:
         self,
         bindings: Mapping[ScopeId, Mapping[str, SymbolId]],
         wildcards: Mapping[ScopeId, tuple[SymbolId, ...]],
+        targets: tuple[str, ...] = (),
     ) -> None:
         self._bindings = MappingProxyType(
             {scope_id: MappingProxyType(dict(found)) for scope_id, found in bindings.items()}
         )
         self._wildcards = MappingProxyType(dict(wildcards))
+        self._targets = targets
 
     def bindings(self, scope_id: ScopeId) -> Mapping[str, SymbolId]:
         return self._bindings.get(scope_id, _NO_BINDINGS)
@@ -52,6 +54,16 @@ class ImportTable:
             found.extend(wildcards)
         return tuple(found)
 
+    def targets(self) -> tuple[str, ...]:
+        """The dotted path each import of the module names, as the statement resolves
+        it: a relative import's from the importing module's own name, which may hold a
+        directory whose name is not an identifier (``test-extensions``). The symbols
+        stand for the same objects with valid components (``python_path``), so two
+        directories may share a symbol path; finding the module an import names goes
+        by these paths, never by the symbols."""
+
+        return self._targets
+
 
 class _Collector:
     def __init__(self, module: nodes.Module, scopes: ScopeTable) -> None:
@@ -59,6 +71,7 @@ class _Collector:
         self.scopes = scopes
         self.bindings: dict[ScopeId, dict[str, SymbolId]] = {}
         self.wildcards: dict[ScopeId, list[SymbolId]] = {}
+        self.targets: list[str] = []
         self.body(module.body, scopes.module_scope.id)
 
     def body(self, statements: tuple[nodes.Statement, ...], scope_id: ScopeId) -> None:
@@ -75,6 +88,7 @@ class _Collector:
                 base = self.base_module(statement)
                 for alias in statement.names:
                     if alias.name == "*":
+                        self.targets.append(base)
                         self.wildcards.setdefault(scope_id, []).append(
                             SymbolId.from_python_path(base)
                         )
@@ -107,8 +121,11 @@ class _Collector:
         base = ".".join(parts[:kept])
         return f"{base}.{statement.module}" if statement.module else base
 
-    def bind(self, scope_id: ScopeId, local_name: str, canonical_path: str) -> None:
-        symbol = SymbolId.from_python_path(canonical_path)
+    def bind(self, scope_id: ScopeId, local_name: str, path: str) -> None:
+        # ``path`` keeps the importer's directories as written; the symbol escapes them
+        # as the module's project symbols do (``from_python_path``, ``project_symbol``).
+        self.targets.append(path)
+        symbol = SymbolId.from_python_path(path)
         self.bindings.setdefault(scope_id, {})[local_name] = symbol
 
 
@@ -119,6 +136,7 @@ def analyze_imports(module: nodes.Module, scopes: ScopeTable) -> ImportTable:
     return ImportTable(
         collector.bindings,
         {scope_id: tuple(found) for scope_id, found in collector.wildcards.items()},
+        tuple(collector.targets),
     )
 
 

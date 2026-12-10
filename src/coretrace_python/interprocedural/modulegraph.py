@@ -268,8 +268,9 @@ def build_module_graph(
                     candidates.add(alias.name)
                     if "." in alias.name:
                         dotted_tops.add(alias.name.partition(".")[0])
-        for symbol in imports[name].all_symbols():
-            path = symbol.canonical_name.removeprefix("python.")
+        # The paths as the statements resolve them, not their symbols: ``pkg.my_sub``
+        # must not name ``pkg/my-sub``, which only a relative import from it reaches.
+        for path in imports[name].targets():
             # ``import app.config`` binds ``app``; the statement already named the module.
             if path not in dotted_tops:
                 candidates.add(path)
