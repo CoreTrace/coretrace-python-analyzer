@@ -46,3 +46,9 @@ def test_a_private_key_with_its_content_is_reported() -> None:
 
 def test_an_encrypted_private_key_with_pem_headers_is_reported() -> None:
     assert private_keys(f"KEY = {LEGACY_ENCRYPTED_KEY!r}\n") == [("hardcoded-secret", 1)]
+
+
+def test_a_private_key_written_with_escaped_newlines_is_reported() -> None:
+    escaped = PLAIN_KEY.replace("\n", "\\n")
+
+    assert private_keys(f"KEY = {escaped!r}\n") == [("hardcoded-secret", 1)]
