@@ -95,3 +95,40 @@ def test_tar_and_unpack_archive_are_reported_even_into_a_fresh_directory() -> No
     )
 
     assert lines(text) == [3, 4]
+
+
+def test_a_link_made_in_a_fresh_directory_before_the_extraction_is_reported() -> None:
+    text = (
+        "import os, pathlib, tempfile, zipfile\n"
+        "def prepare(destination, outside):\n"
+        "    os.symlink(outside, os.path.join(destination, 'link'))\n"
+        "def directly(path, outside):\n"
+        "    destination = tempfile.mkdtemp()\n"
+        "    os.symlink(outside, os.path.join(destination, 'link'))\n"
+        "    zipfile.ZipFile(path).extractall(destination)\n"
+        "def through_a_helper(path, outside):\n"
+        "    destination = tempfile.mkdtemp()\n"
+        "    prepare(destination, outside)\n"
+        "    zipfile.ZipFile(path).extractall(destination)\n"
+        "def through_a_closure(path, outside):\n"
+        "    destination = tempfile.mkdtemp()\n"
+        "    def plant():\n"
+        "        os.symlink(outside, os.path.join(destination, 'link'))\n"
+        "    plant()\n"
+        "    zipfile.ZipFile(path).extractall(destination)\n"
+        "def through_pathlib(path, outside):\n"
+        "    destination = pathlib.Path(tempfile.mkdtemp())\n"
+        "    (destination / 'link').symlink_to(outside)\n"
+        "    zipfile.ZipFile(path).extractall(destination)\n"
+        "def in_a_temporary_directory(path, outside):\n"
+        "    with tempfile.TemporaryDirectory() as destination:\n"
+        "        os.symlink(outside, os.path.join(destination, 'link'))\n"
+        "        zipfile.ZipFile(path).extractall(destination)\n"
+        "def on_the_next_turn(path, outside, archives):\n"
+        "    destination = tempfile.mkdtemp()\n"
+        "    for archive in archives:\n"
+        "        zipfile.ZipFile(archive).extractall(destination)\n"
+        "        os.symlink(outside, os.path.join(destination, 'link'))\n"
+    )
+
+    assert lines(text) == [7, 11, 17, 21, 25, 29]
