@@ -8,6 +8,9 @@
   a detected call with the function it is in, from the analyses the detector requires, and
   `coretrace_python.ir.defuse.readers(function, uses, value)` gives where a value is read,
   with what reads it.
+- Plugin API, additive: `coretrace_python.ir.defuse.may_reach(function, start, end,
+  avoiding)` tells whether one point of a function may run after another, loops and
+  exception edges included, unless a redefinition runs in between.
 
 ### Secrets
 
