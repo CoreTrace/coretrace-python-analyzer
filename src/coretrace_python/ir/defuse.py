@@ -10,7 +10,7 @@ from typing import ClassVar
 from coretrace_python.analysis import AnalysisContext, AnyAnalysis, FunctionAnalysis
 from coretrace_python.cfg import BlockId
 from coretrace_python.hir import nodes
-from coretrace_python.ir.model import Call, ForNext, FunctionIR, Phi, Value
+from coretrace_python.ir.model import Call, ForNext, FunctionIR, Instruction, Phi, Terminator, Value
 from coretrace_python.ir.ssa import SSAAnalysis
 
 
@@ -87,6 +87,17 @@ def invocations(function: FunctionIR, uses: DefUse, value: Value) -> tuple[Call,
                 found[id(instruction)] = instruction
     return tuple(
         sorted(found.values(), key=lambda call: (call.location.start_line, call.location.start_column))
+    )
+
+
+def readers(function: FunctionIR, uses: DefUse, value: Value) -> tuple[tuple[Use, Instruction | Terminator], ...]:
+    """Where ``function`` reads ``value``: each use with the instruction there, or the
+    terminator of its block."""
+
+    blocks = {block.id: block for block in function.blocks}
+    return tuple(
+        (use, blocks[use.block].terminator if use.index is None else blocks[use.block].instructions[use.index])
+        for use in uses.uses(value)
     )
 
 
