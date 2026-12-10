@@ -84,3 +84,14 @@ def test_a_path_out_of_a_fresh_directory_is_reported() -> None:
     )
 
     assert lines(text) == [3, 4, 5]
+
+
+def test_tar_and_unpack_archive_are_reported_even_into_a_fresh_directory() -> None:
+    text = (
+        "import shutil, tarfile, tempfile\n"
+        "def unpack(path):\n"
+        "    tarfile.open(path).extractall(tempfile.mkdtemp())\n"
+        "    shutil.unpack_archive(path, tempfile.mkdtemp())\n"
+    )
+
+    assert lines(text) == [3, 4]
