@@ -9,6 +9,13 @@
   block that holds key content still is, with legacy encryption headers (`Proc-Type`,
   `DEK-Info`) or line breaks written as `\n`; one whose content is a placeholder is not.
 
+### Precision
+
+- `weak-crypto` no longer reports an empty `hashlib.md5()` or `hashlib.sha1()` whose only
+  use is to read a property of the algorithm, `digest_size`, `block_size` or `name`, such
+  as the length of a salt. A hash of data, or an empty one updated, digested, returned or
+  passed on, is still reported.
+
 ## 0.25.0 (2026-11-01)
 
 ### Compatibility and migration
