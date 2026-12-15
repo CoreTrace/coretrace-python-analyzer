@@ -9,8 +9,8 @@ the destination is a directory the function has just created, ``tempfile.mkdtemp
 or a ``tempfile.TemporaryDirectory()`` given plain arguments only, or a new path below
 one, and nothing may have reached that directory before the extraction: no use of it,
 or of a value derived from it, other than building paths with plain values only,
-reading, writing and closing a file or a ZIP archive opened there, and extracting ZIP
-archives, which create no link. A value is plain when it is of a built-in type, items
+creating directories and regular files there, reading, writing and closing a file or a
+ZIP archive opened there, and extracting ZIP archives, which create no link. A value is plain when it is of a built-in type, items
 included: an operator, a join, ``mkdtemp`` or ``open``'s ``opener`` hand the path to
 the methods of the other values involved, which may make a link there. Any other
 extraction is reported. ``shutil.unpack_archive`` is reported, since it may unpack a
@@ -85,7 +85,8 @@ class _Kind(Enum):
     PATH = auto()  # the directory, or a path below it
     FILE = auto()  # a file object open on such a path
     ARCHIVE = auto()  # a ``zipfile.ZipFile`` open on such a path
-    METHOD = auto()  # a method of a file or an archive, from ``_METHODS``
+    METHOD = auto()  # a method from ``_METHODS`` or ``_PATH_METHODS``
+    OPEN = auto()  # the ``open`` method of a path
 
 
 # Calls that open the path given as their first argument: what they return, and the
@@ -95,6 +96,17 @@ _OPENS: Mapping[SymbolId, tuple[_Kind, tuple[str, int] | None]] = {
     SymbolId("python.io.open"): (_Kind.FILE, ("opener", 7)),
     _ZIPFILE: (_Kind.ARCHIVE, None),
 }
+# Functions that take a path first and create a directory there or test what is there:
+# they make no link, return no path and hand the path to none of their other arguments.
+_PATH_FUNCTIONS = frozenset(
+    SymbolId(f"python.{name}")
+    for name in ("os.makedirs", "os.mkdir", "os.path.exists", "os.path.isdir", "os.path.isfile")
+)
+# Methods of a pathlib path that do the same, or create, write or read a regular file
+# there, and return data; ``open`` returns a file object.
+_PATH_METHODS = frozenset(
+    {"mkdir", "touch", "write_bytes", "write_text", "read_bytes", "read_text", "exists", "is_dir", "is_file"}
+)
 # Methods that read, write or close a file or an archive, or extract the archive,
 # which creates no link: they return data, never their object or a path below it,
 # and hand neither to the code of their arguments.
@@ -276,14 +288,17 @@ class _Flow:
     ) -> tuple[tuple[Value, _Kind], ...] | None:
         """What ``reader`` derives from ``value``, of kind ``kind``, that may still name
         the directory, each with its kind; None when ``reader`` may reach the directory
-        itself. A path may be built on, opened or extracted into; a file or an archive
-        opened there may be entered, closed and have its methods read; those methods
-        may be called."""
+        itself. A path may be built on, opened, extracted into, and given to the
+        functions and methods that create a directory or a regular file there, write or
+        read one, or test what is there; a file or an archive opened there may be
+        entered, closed and have its methods read; those methods may be called."""
 
         if isinstance(reader, Phi):
             return ((reader.result, kind),)
-        if kind is _Kind.METHOD:
-            return () if isinstance(reader, Call) and reader.callee == value else None
+        if kind in (_Kind.METHOD, _Kind.OPEN):
+            if not isinstance(reader, Call) or reader.callee != value:
+                return None
+            return ((reader.result, _Kind.FILE),) if kind is _Kind.OPEN else ()
         if kind is not _Kind.PATH:
             if isinstance(reader, WithEnter):
                 return ((reader.result, kind),)
@@ -295,6 +310,17 @@ class _Flow:
         built = self.built(reader, value)
         if built is not None:
             return ((built, _Kind.PATH),)
+        if isinstance(reader, GetAttr) and reader.attribute in _PATH_METHODS:
+            return ((reader.result, _Kind.METHOD),)
+        if isinstance(reader, GetAttr) and reader.attribute == "open":
+            return ((reader.result, _Kind.OPEN),)
+        if (
+            isinstance(reader, Call)
+            and not reader.starred
+            and reader.arguments[:1] == (value,)
+            and self.symbols.get(reader.callee) in _PATH_FUNCTIONS
+        ):
+            return ()
         if not isinstance(reader, Call):
             return None
         if self.extracts_zip_into(reader, value):
