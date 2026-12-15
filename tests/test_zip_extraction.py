@@ -417,6 +417,42 @@ def test_cpython_hands_the_path_to_the_opener_of_open(tmp_path: Path) -> None:
     assert seen == [os.fspath(tmp_path / "a")]
 
 
+def test_a_file_or_archive_of_a_fresh_directory_used_otherwise_is_reported() -> None:
+    text = (
+        "import os, pathlib, tempfile, zipfile\n"
+        "def file_handed_over(path, prepare):\n"
+        "    destination = tempfile.mkdtemp()\n"
+        "    with open(os.path.join(destination, 'a'), 'wb') as handle:\n"
+        "        prepare(handle)\n"
+        "    zipfile.ZipFile(path).extractall(destination)\n"
+        "def archive_handed_over(path, prepare):\n"
+        "    destination = tempfile.mkdtemp()\n"
+        "    with zipfile.ZipFile(os.path.join(destination, 'a.zip'), 'w') as archive:\n"
+        "        prepare(archive)\n"
+        "    zipfile.ZipFile(path).extractall(destination)\n"
+        "def name_of_the_file(path, outside):\n"
+        "    destination = tempfile.mkdtemp()\n"
+        "    with open(os.path.join(destination, 'a'), 'wb') as handle:\n"
+        "        os.symlink(outside, os.path.join(os.path.dirname(handle.name), 'link'))\n"
+        "    zipfile.ZipFile(path).extractall(destination)\n"
+        "def method_handed_over(path, prepare):\n"
+        "    destination = tempfile.mkdtemp()\n"
+        "    with open(os.path.join(destination, 'a'), 'wb') as handle:\n"
+        "        prepare(handle.write)\n"
+        "    zipfile.ZipFile(path).extractall(destination)\n"
+        "def opened_with_an_opener(path, opener):\n"
+        "    destination = tempfile.mkdtemp()\n"
+        "    open(os.path.join(destination, 'a'), 'wb', opener=opener).close()\n"
+        "    zipfile.ZipFile(path).extractall(destination)\n"
+        "def path_method_handed_over(path, prepare):\n"
+        "    destination = pathlib.Path(tempfile.mkdtemp())\n"
+        "    prepare((destination / 'a').write_bytes)\n"
+        "    zipfile.ZipFile(path).extractall(destination)\n"
+    )
+
+    assert lines(text) == [6, 11, 16, 21, 25, 29]
+
+
 def test_what_happens_to_the_directory_after_the_extraction_does_not_count() -> None:
     text = (
         "import os, shutil, tempfile, zipfile\n"
