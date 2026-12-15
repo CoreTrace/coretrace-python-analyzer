@@ -35,9 +35,11 @@ from coretrace_python.ir.model import (
     BuildString,
     Call,
     Constant,
+    ForNext,
     FunctionIR,
     GetAttr,
     GetItem,
+    GetIter,
     Instruction,
     Phi,
     Terminator,
@@ -61,6 +63,7 @@ _ZIP_DESTINATIONS = {
 }
 _ZIPFILE = SymbolId("python.zipfile.ZipFile")
 _NAMELIST = SymbolId("python.zipfile.ZipFile.namelist")
+_LEN = SymbolId("python.builtins.len")
 _MKDTEMP = SymbolId("python.tempfile.mkdtemp")
 _TEMPORARY_DIRECTORY = SymbolId("python.tempfile.TemporaryDirectory")
 _JOINS = frozenset(SymbolId(f"python.{module}.join") for module in ("os.path", "posixpath", "ntpath"))
@@ -143,9 +146,55 @@ _METHODS: Mapping[_Kind, Mapping[str, _Operation]] = {
 }
 
 
-# Methods of a ``zipfile.ZipFile`` that write no member and return no member object:
+class _Role(Enum):
+    """What a value derived from a ``zipfile.ZipFile`` is, for ``_Flow.names_read``."""
+
+    ARCHIVE = auto()  # the archive
+    MEMBERS = auto()  # the list of its member objects, ``infolist()``
+    ITERATOR = auto()  # an iterator over that list
+    MEMBER = auto()  # one of its member objects, a ``ZipInfo``
+
+
+@dataclass(frozen=True)
+class _Consulting:
+    """A method read from a value of the archive, not called yet, whose result has the
+    role ``returns``, or is data."""
+
+    returns: _Role | None
+
+
+# Methods of an archive that write no member, with the role of what they return:
 # ``namelist`` returns a new list of the names.
-_NAMES_KEPT = frozenset({"namelist", "read", "testzip", "extract", "extractall", "close"})
+_ARCHIVE_CONSULTED: Mapping[str, _Role | None] = {
+    **dict.fromkeys(("namelist", "read", "testzip", "extract", "extractall", "close")),
+    "infolist": _Role.MEMBERS,
+    "getinfo": _Role.MEMBER,
+}
+# The attributes of a ``ZipInfo``: values of built-in, immutable types.
+_MEMBER_DATA = frozenset(
+    {
+        "filename",
+        "orig_filename",
+        "date_time",
+        "compress_type",
+        "comment",
+        "extra",
+        "create_system",
+        "create_version",
+        "extract_version",
+        "reserved",
+        "flag_bits",
+        "volume",
+        "internal_attr",
+        "external_attr",
+        "header_offset",
+        "CRC",
+        "compress_size",
+        "file_size",
+    }
+)
+# Methods of an archive that read a member object they are given and change nothing.
+_MEMBER_READERS = frozenset(SymbolId(f"python.zipfile.ZipFile.{name}") for name in ("read", "extract"))
 
 
 class UnsafeArchivePlugin(SymbolCallDetector):
@@ -447,8 +496,8 @@ class _Flow:
     def names_read(self, archive: Value) -> bool:
         """Whether ``archive``, a ``zipfile.ZipFile`` entered by a ``with`` statement or
         not, lists only the names it decoded from the file: the program writes no member
-        to it and reaches none of its member objects, whose name it could set, since it
-        only calls the methods of ``_NAMES_KEPT`` on it."""
+        to it and only consults its member objects, whose ``filename`` it could set
+        otherwise. ``consulted`` follows what it does with them."""
 
         definition = self.defs.get(archive)
         if isinstance(definition, WithEnter):
@@ -456,18 +505,54 @@ class _Flow:
             definition = self.defs.get(archive)
         if not isinstance(definition, Call) or self.symbols.get(definition.callee) != _ZIPFILE:
             return False
-        opened = [archive]
-        for value in opened:
+        pending: list[tuple[Value, _Role | _Consulting]] = [(archive, _Role.ARCHIVE)]
+        for value, role in pending:
             for _, reader in readers(self.function, self.uses, value):
-                if isinstance(reader, WithEnter):
-                    opened.append(reader.result)
-                elif isinstance(reader, GetAttr) and reader.attribute in _NAMES_KEPT:
-                    method = reader.result
-                    if not all(
-                        isinstance(call, Call) and call.callee == method
-                        for _, call in readers(self.function, self.uses, method)
-                    ):
-                        return False
-                elif not isinstance(reader, WithExit):
+                consulted = self.consulted(reader, value, role)
+                if consulted is None:
                     return False
+                pending.extend(item for item in consulted if item not in pending)
         return True
+
+    def consulted(
+        self, reader: Instruction | Terminator, value: Value, role: _Role | _Consulting
+    ) -> tuple[tuple[Value, _Role | _Consulting], ...] | None:
+        """What ``reader`` derives from ``value``, of role ``role``, when it only
+        consults the archive, or None. The archive may be entered and exited and its
+        methods of ``_ARCHIVE_CONSULTED`` called; its list of members indexed, iterated
+        and counted; a member's attributes read, ``is_dir`` asked and the member handed
+        to the archive's ``read`` and ``extract``."""
+
+        if isinstance(reader, Phi):
+            return ((reader.result, role),)
+        if isinstance(role, _Consulting):
+            if not isinstance(reader, Call) or reader.callee != value:
+                return None
+            return () if role.returns is None else ((reader.result, role.returns),)
+        if role is _Role.ARCHIVE:
+            if isinstance(reader, WithEnter):
+                return ((reader.result, role),)
+            if isinstance(reader, WithExit):
+                return ()
+            if isinstance(reader, GetAttr) and reader.attribute in _ARCHIVE_CONSULTED:
+                return ((reader.result, _Consulting(_ARCHIVE_CONSULTED[reader.attribute])),)
+            return None
+        if role is _Role.MEMBERS:
+            if isinstance(reader, GetItem) and reader.object == value:
+                return ((reader.result, _Role.MEMBER),)
+            if isinstance(reader, GetIter):
+                return ((reader.result, _Role.ITERATOR),)
+            if isinstance(reader, Call) and self.symbols.get(reader.callee) == _LEN and reader.arguments == (value,):
+                return ()
+            return None
+        if role is _Role.ITERATOR:
+            if isinstance(reader, ForNext) and reader.result is not None:
+                return ((reader.result, _Role.MEMBER),)
+            return None
+        if isinstance(reader, GetAttr):
+            if reader.attribute in _MEMBER_DATA:
+                return ()
+            return ((reader.result, _Consulting(None)),) if reader.attribute == "is_dir" else None
+        if isinstance(reader, Call) and reader.callee != value and self.symbols.get(reader.callee) in _MEMBER_READERS:
+            return ()
+        return None
