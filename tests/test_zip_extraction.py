@@ -535,3 +535,36 @@ def test_a_reported_zip_extraction_names_the_link_it_may_follow() -> None:
     ((_, message),) = extractions("import zipfile\ndef unpack(path, destination):\n    zipfile.ZipFile(path).extractall(destination)\n")
 
     assert "may already hold a link" in message
+
+
+def test_names_of_an_archive_whose_members_the_program_changes_are_reported() -> None:
+    text = (
+        "import os, tempfile, zipfile\n"
+        "def renamed_through_infolist(path, archive, name):\n"
+        "    destination = tempfile.mkdtemp()\n"
+        "    listed = zipfile.ZipFile(archive)\n"
+        "    listed.infolist()[0].filename = name\n"
+        "    os.path.join(destination, listed.namelist()[0])\n"
+        "    zipfile.ZipFile(path).extractall(destination)\n"
+        "def appended(path, archive, name):\n"
+        "    destination = tempfile.mkdtemp()\n"
+        "    listed = zipfile.ZipFile(archive)\n"
+        "    listed.infolist().append(zipfile.ZipInfo(name))\n"
+        "    os.path.join(destination, listed.namelist()[-1])\n"
+        "    zipfile.ZipFile(path).extractall(destination)\n"
+        "def member_handed_over(path, archive, rename):\n"
+        "    destination = tempfile.mkdtemp()\n"
+        "    listed = zipfile.ZipFile(archive)\n"
+        "    rename(listed.getinfo('member'))\n"
+        "    os.path.join(destination, listed.namelist()[0])\n"
+        "    zipfile.ZipFile(path).extractall(destination)\n"
+        "def members_handed_over(path, archive, rename):\n"
+        "    destination = tempfile.mkdtemp()\n"
+        "    listed = zipfile.ZipFile(archive)\n"
+        "    for info in listed.infolist():\n"
+        "        rename(info)\n"
+        "    os.path.join(destination, listed.namelist()[0])\n"
+        "    zipfile.ZipFile(path).extractall(destination)\n"
+    )
+
+    assert lines(text) == [7, 13, 19, 26]
