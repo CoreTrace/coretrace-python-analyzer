@@ -387,7 +387,7 @@ class _Flow:
         itself. A path may be built on, extracted into, and handed to the functions of
         ``_FUNCTIONS``; a path, a file or an archive may have its methods of
         ``_METHODS`` read, then called; a file or an archive may be entered and exited,
-        since ``__enter__`` returns it."""
+        and a file read line by line, since ``__enter__`` and ``__iter__`` return it."""
 
         if isinstance(reader, Phi):
             return ((reader.result, kind),)
@@ -401,9 +401,9 @@ class _Flow:
                 return ((reader.result, _Bound(operation)),)
         if kind is _Kind.PATH:
             return self.from_path(reader, value)
-        if isinstance(reader, WithEnter):
+        if isinstance(reader, WithEnter) or (kind is _Kind.FILE and isinstance(reader, GetIter)):
             return ((reader.result, kind),)
-        if isinstance(reader, WithExit):
+        if isinstance(reader, WithExit) or (kind is _Kind.FILE and isinstance(reader, ForNext)):
             return ()
         return None
 
