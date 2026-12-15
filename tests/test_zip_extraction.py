@@ -713,6 +713,20 @@ def test_permissions_that_keep_a_fresh_directory_private_are_not_reported() -> N
     assert lines(text) == []
 
 
+def test_a_regular_file_copied_into_a_fresh_directory_is_not_reported() -> None:
+    text = (
+        "import os, shutil, tempfile, zipfile\n"
+        "TEMPLATE = '/srv/template.cfg'\n"
+        "def unpack(path):\n"
+        "    destination = tempfile.mkdtemp()\n"
+        "    shutil.copy('/srv/defaults.cfg', destination)\n"
+        "    shutil.copy(TEMPLATE, os.path.join(destination, 'app.cfg'), follow_symlinks=True)\n"
+        "    zipfile.ZipFile(path).extractall(destination)\n"
+    )
+
+    assert lines(text) == []
+
+
 def test_a_path_joined_to_a_module_level_name_rebound_is_reported() -> None:
     text = (
         "import os, tempfile, zipfile\n"
