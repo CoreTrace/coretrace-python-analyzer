@@ -131,6 +131,19 @@ def _operands(call: Call) -> tuple[Value, ...]:
     return (*call.arguments, *call.starred, *(value for _, value in call.keywords))
 
 
+def _specified(build: BuildString, value: Value) -> tuple[Value, ...]:
+    """The parts of ``build`` whose format specification holds ``value``, directly or
+    within a nested one."""
+
+    specified: list[Value] = []
+    for index, part in enumerate(build.parts):
+        spec_of = build.spec_of[index] if part == value and build.spec_of else None
+        while spec_of is not None:
+            specified.append(build.parts[spec_of])
+            spec_of = build.spec_of[spec_of]
+    return tuple(specified)
+
+
 def _relative(definition: Instruction | None) -> bool:
     """Whether ``definition`` is a constant path below the directory it is joined to:
     neither absolute, which replaces it, nor going up with ``..``."""
@@ -226,8 +239,8 @@ class _Flow:
         """The path ``reader`` builds from ``value``, handing it to no code of the
         program, or None. A join, ``+`` and ``/`` hand ``value`` to the methods of
         their other operands (``__radd__``, ``__rtruediv__``, ``__truediv__``), an
-        f-string to ``__format__`` of its other parts, whose specification it may be:
-        they build a path only when those are plain. A phi, a ``with`` statement and reading a
+        f-string to ``__format__`` of the parts it is the specification of: they build
+        a path only when those are plain. A phi, a ``with`` statement and reading a
         path's ``name`` or ``parent`` run only code of ``value``'s own type."""
 
         if isinstance(reader, Call):
@@ -239,7 +252,7 @@ class _Flow:
         elif isinstance(reader, BinaryOp) and reader.operator in ("div", "add"):
             operands = (reader.left, reader.right)
         elif isinstance(reader, BuildString):
-            operands = reader.parts
+            operands = _specified(reader, value)
         elif isinstance(reader, Phi | WithEnter) or (
             isinstance(reader, GetAttr) and reader.attribute in _PURE_ATTRIBUTES
         ):
