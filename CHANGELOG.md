@@ -11,6 +11,8 @@
 - Plugin API, additive: `coretrace_python.ir.defuse.may_reach(function, start, end,
   avoiding)` tells whether one point of a function may run after another, loops and
   exception edges included, unless a redefinition runs in between.
+- IR, additive: `BuildString.spec_of`, and `FormattedString.spec_of` in the HIR, give for
+  each part of an f-string the index of the part whose format specification holds it.
 
 ### Secrets
 
