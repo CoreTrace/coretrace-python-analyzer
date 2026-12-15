@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from enum import Enum, auto
 from typing import ClassVar
 
+from coretrace_python.abstract.strings import ModuleStringsAnalysis
 from coretrace_python.analysis import AnyAnalysis
 from coretrace_python.findings import RuleDescription, Severity
 from coretrace_python.hir import nodes
@@ -40,6 +41,7 @@ from coretrace_python.ir.model import (
     GetAttr,
     GetItem,
     GetIter,
+    Global,
     Instruction,
     Phi,
     Terminator,
@@ -206,7 +208,9 @@ class UnsafeArchivePlugin(SymbolCallDetector):
         ),
     }
     rule_id: ClassVar[str] = "unsafe-archive-extraction"
-    requires: ClassVar[frozenset[AnyAnalysis]] = frozenset({SSAAnalysis, CallGraphAnalysis, DefUseAnalysis})
+    requires: ClassVar[frozenset[AnyAnalysis]] = frozenset(
+        {SSAAnalysis, CallGraphAnalysis, DefUseAnalysis, ModuleStringsAnalysis}
+    )
     symbols: ClassVar[frozenset[SymbolId]] = frozenset(
         SymbolId(f"python.{p}") for p in (*_EXTRACTORS, "shutil.unpack_archive")
     )
@@ -235,6 +239,7 @@ class UnsafeArchivePlugin(SymbolCallDetector):
             ctx.get(DefUseAnalysis, function),
             {i.result: i for block in ssa.blocks for i in block.instructions if i.result is not None},
             graph.symbols(graph.name_of(function)),
+            ctx.get(ModuleStringsAnalysis),
         )
         root = flow.fresh_root(_destination(call, position))
         return root is None or flow.reached_before(call, root)
@@ -303,6 +308,7 @@ class _Flow:
     uses: DefUse
     defs: Mapping[Value, Instruction]
     symbols: Mapping[Value, SymbolId]
+    strings: Mapping[str, str]
 
     def fresh_root(self, value: Value | None) -> Value | None:
         """The value of the directory just created that ``value`` is, or lies below
@@ -465,14 +471,16 @@ class _Flow:
 
     def plain(self, value: Value) -> bool:
         """Whether ``value`` is of a built-in type, items included, so that handing it a
-        path runs no code of the program: a constant, an f-string, an operation on
-        plain values, or the names of an archive that ``names_read`` keeps as ``zipfile``
-        decoded them, as long as nothing but subscripts reads that new list, which could
-        add other items."""
+        path runs no code of the program: a constant, a module-level name bound once to
+        a string, an f-string, an operation on plain values, or the names of an archive
+        that ``names_read`` keeps as ``zipfile`` decoded them, as long as nothing but
+        subscripts reads that new list, which could add other items."""
 
         definition = self.defs.get(value)
         if isinstance(definition, Constant | BuildString):
             return True
+        if isinstance(definition, Global):
+            return definition.name in self.strings
         if isinstance(definition, UnaryOp):
             return self.plain(definition.operand)
         if isinstance(definition, BinaryOp):
