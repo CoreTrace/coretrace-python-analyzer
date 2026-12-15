@@ -630,6 +630,14 @@ def test_cpython_hands_the_destination_of_a_copy_to_the_methods_of_its_source(tm
     assert (tmp_path / "outside" / "written.txt").is_file()
 
 
+def test_cpython_keeps_a_fresh_directory_private_whatever_is_set_below_it(tmp_path: Path) -> None:
+    destination = tempfile.mkdtemp(dir=tmp_path)
+    os.mkdir(os.path.join(destination, "sub"), 0o777)
+    os.chmod(os.path.join(destination, "sub"), 0o777)
+
+    assert stat.S_IMODE(os.stat(destination).st_mode) == 0o700
+
+
 def test_a_path_joined_to_a_module_level_name_rebound_is_reported() -> None:
     text = (
         "import os, tempfile, zipfile\n"
