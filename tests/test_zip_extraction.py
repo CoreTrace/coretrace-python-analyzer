@@ -222,6 +222,46 @@ def test_cpython_hands_the_new_directory_to_the_prefix_of_mkdtemp(tmp_path: Path
     assert destination in seen
 
 
+def test_a_fresh_directory_handed_to_the_program_s_code_is_reported() -> None:
+    text = (
+        "import os, pathlib, tempfile, zipfile\n"
+        "def plus(path, plant):\n"
+        "    destination = tempfile.mkdtemp()\n"
+        "    destination + plant\n"
+        "    zipfile.ZipFile(path).extractall(destination)\n"
+        "def divided(path, plant):\n"
+        "    destination = pathlib.Path(tempfile.mkdtemp())\n"
+        "    destination / plant\n"
+        "    zipfile.ZipFile(path).extractall(destination)\n"
+        "def dividing(path, plant):\n"
+        "    destination = tempfile.mkdtemp()\n"
+        "    plant / destination\n"
+        "    zipfile.ZipFile(path).extractall(destination)\n"
+        "def joined(path, name):\n"
+        "    destination = tempfile.mkdtemp()\n"
+        "    os.path.join(destination, name)\n"
+        "    zipfile.ZipFile(path).extractall(destination)\n"
+        "def path_class(path, name):\n"
+        "    destination = tempfile.mkdtemp()\n"
+        "    str(pathlib.Path(destination, name))\n"
+        "    zipfile.ZipFile(path).extractall(destination)\n"
+        "def joinpath(path, name):\n"
+        "    destination = pathlib.Path(tempfile.mkdtemp())\n"
+        "    str(destination.joinpath(name))\n"
+        "    zipfile.ZipFile(path).extractall(destination)\n"
+        "def prefixed(path, prefix):\n"
+        "    zipfile.ZipFile(path).extractall(tempfile.mkdtemp(prefix=prefix))\n"
+        "    with tempfile.TemporaryDirectory(prefix=prefix) as destination:\n"
+        "        zipfile.ZipFile(path).extractall(destination)\n"
+        "def specified(path, plant):\n"
+        "    destination = tempfile.mkdtemp()\n"
+        "    f'{plant:{destination}}'\n"
+        "    zipfile.ZipFile(path).extractall(destination)\n"
+    )
+
+    assert lines(text) == [5, 9, 13, 17, 21, 25, 27, 29, 33]
+
+
 def test_a_reported_zip_extraction_names_the_link_it_may_follow() -> None:
     ((_, message),) = extractions("import zipfile\ndef unpack(path, destination):\n    zipfile.ZipFile(path).extractall(destination)\n")
 
