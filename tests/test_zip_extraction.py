@@ -405,6 +405,34 @@ def test_a_retried_extraction_into_one_temporary_directory_is_not_reported() -> 
     assert lines(text) == []
 
 
+def test_a_zip_file_written_into_a_fresh_directory_and_extracted_there_is_not_reported() -> None:
+    # yt-fts 7fbc008, ``tests/testing_utils.py``: the downloaded archive is written into
+    # a ``TemporaryDirectory``, then extracted below it.
+    text = (
+        "import os, tempfile, zipfile\n"
+        "from zipfile import ZipFile\n"
+        "def download(response):\n"
+        "    with tempfile.TemporaryDirectory() as temp_dir:\n"
+        "        zip_path = os.path.join(temp_dir, 'downloaded.zip')\n"
+        "        with open(zip_path, 'wb') as zip_file:\n"
+        "            zip_file.write(response.content)\n"
+        "        extract_dir = os.path.join(temp_dir, 'extracted')\n"
+        "        with ZipFile(zip_path, 'r') as zip_ref:\n"
+        "            zip_ref.extractall(extract_dir)\n"
+        "def without_with(data):\n"
+        "    destination = tempfile.mkdtemp()\n"
+        "    archive = os.path.join(destination, 'a.zip')\n"
+        "    handle = open(archive, 'wb')\n"
+        "    handle.write(data)\n"
+        "    handle.close()\n"
+        "    opened = zipfile.ZipFile(archive)\n"
+        "    opened.testzip()\n"
+        "    opened.extractall(destination)\n"
+    )
+
+    assert lines(text) == []
+
+
 def test_cpython_hands_the_path_to_the_opener_of_open(tmp_path: Path) -> None:
     seen: list[str] = []
 
