@@ -405,6 +405,18 @@ def test_a_retried_extraction_into_one_temporary_directory_is_not_reported() -> 
     assert lines(text) == []
 
 
+def test_cpython_hands_the_path_to_the_opener_of_open(tmp_path: Path) -> None:
+    seen: list[str] = []
+
+    def opener(path: str, flags: int) -> int:
+        seen.append(os.fspath(path))
+        return os.open(path, flags)
+
+    open(tmp_path / "a", "wb", opener=opener).close()
+
+    assert seen == [os.fspath(tmp_path / "a")]
+
+
 def test_what_happens_to_the_directory_after_the_extraction_does_not_count() -> None:
     text = (
         "import os, shutil, tempfile, zipfile\n"
