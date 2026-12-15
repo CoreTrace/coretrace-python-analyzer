@@ -638,6 +638,35 @@ def test_cpython_keeps_a_fresh_directory_private_whatever_is_set_below_it(tmp_pa
     assert stat.S_IMODE(os.stat(destination).st_mode) == 0o700
 
 
+def test_file_operations_that_may_open_or_link_the_directory_are_reported() -> None:
+    text = (
+        "import os, shutil, tempfile, zipfile\n"
+        "def directory_opened(path):\n"
+        "    destination = tempfile.mkdtemp()\n"
+        "    os.chmod(destination, 0o755)\n"
+        "    zipfile.ZipFile(path).extractall(destination)\n"
+        "def directory_given_a_mode(path, mode):\n"
+        "    destination = tempfile.mkdtemp()\n"
+        "    os.chmod(os.path.join(destination, '.'), mode)\n"
+        "    zipfile.ZipFile(path).extractall(destination)\n"
+        "def link_copied_as_a_link(path):\n"
+        "    destination = tempfile.mkdtemp()\n"
+        "    shutil.copy('/srv/template', destination, follow_symlinks=False)\n"
+        "    zipfile.ZipFile(path).extractall(destination)\n"
+        "def copied_from_any_source(path, source):\n"
+        "    destination = tempfile.mkdtemp()\n"
+        "    shutil.copy(source, destination)\n"
+        "    zipfile.ZipFile(path).extractall(destination)\n"
+        "def numbered_file_handed_over(path, prepare):\n"
+        "    destination = tempfile.mkdtemp()\n"
+        "    with open(os.path.join(destination, 'a'), 'wb') as handle:\n"
+        "        prepare(handle.fileno)\n"
+        "    zipfile.ZipFile(path).extractall(destination)\n"
+    )
+
+    assert lines(text) == [5, 9, 13, 17, 22]
+
+
 def test_a_path_joined_to_a_module_level_name_rebound_is_reported() -> None:
     text = (
         "import os, tempfile, zipfile\n"
