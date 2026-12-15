@@ -136,13 +136,13 @@ _PATH_METHODS: Mapping[str, _Operation] = {
     "open": _Operation(_Kind.FILE),
 }
 # Methods of a value of each kind, and what they do. Those of a file read, write or
-# close the regular file ``open`` opened, which is never a directory. Those of an
-# archive read it or extract it, which makes no link.
+# close the regular file ``open`` opened, which is never a directory; ``fileno``
+# numbers that file. Those of an archive read it or extract it, which makes no link.
 # None hands its object or a path there to the code of its arguments.
 _METHODS: Mapping[_Kind, Mapping[str, _Operation]] = {
     _Kind.PATH: _PATH_METHODS,
     _Kind.FILE: dict.fromkeys(
-        ("read", "readline", "readlines", "write", "writelines", "flush", "seek", "tell", "close"), _DATA
+        ("read", "readline", "readlines", "write", "writelines", "flush", "seek", "tell", "close", "fileno"), _DATA
     ),
     _Kind.ARCHIVE: dict.fromkeys(("namelist", "infolist", "getinfo", "read", "testzip", "extractall", "close"), _DATA),
 }
