@@ -8,18 +8,20 @@ member ``link/x`` lands wherever ``link`` points. Its extraction is not reported
 the destination is a directory the function has just created, ``tempfile.mkdtemp()``
 or a ``tempfile.TemporaryDirectory()`` given plain arguments only, or a new path below
 one, and nothing may have reached that directory before the extraction: no use of it,
-or of a path built from it, other than building paths with plain values only and
-extracting ZIP archives, which create no link. A value is plain when it is of a
-built-in type, items included: an operator, a join or ``mkdtemp`` hands the path to
-the methods of their other operands, which may make a link there. Any other extraction
-is reported. ``shutil.unpack_archive`` is reported, since it may unpack a tar
-archive."""
+or of a value derived from it, other than building paths with plain values only,
+reading, writing and closing a file or a ZIP archive opened there, and extracting ZIP
+archives, which create no link. A value is plain when it is of a built-in type, items
+included: an operator, a join, ``mkdtemp`` or ``open``'s ``opener`` hand the path to
+the methods of the other values involved, which may make a link there. Any other
+extraction is reported. ``shutil.unpack_archive`` is reported, since it may unpack a
+tar archive."""
 
 from __future__ import annotations
 
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from enum import Enum, auto
 from typing import ClassVar
 
 from coretrace_python.analysis import AnyAnalysis
@@ -75,6 +77,35 @@ _PURE_ATTRIBUTES = frozenset({"name", "parent", "joinpath"})
 # Methods of a ``zipfile.ZipFile`` that write no member and return no member object:
 # ``namelist`` returns a new list of the names.
 _NAMES_KEPT = frozenset({"namelist", "read", "testzip", "extract", "extractall", "close"})
+
+
+class _Kind(Enum):
+    """What a value derived from the directory is."""
+
+    PATH = auto()  # the directory, or a path below it
+    FILE = auto()  # a file object open on such a path
+    ARCHIVE = auto()  # a ``zipfile.ZipFile`` open on such a path
+    METHOD = auto()  # a method of a file or an archive, from ``_METHODS``
+
+
+# Calls that open the path given as their first argument: what they return, and the
+# argument, by keyword then position, they hand that path to: ``open``'s ``opener``.
+_OPENS: Mapping[SymbolId, tuple[_Kind, tuple[str, int] | None]] = {
+    SymbolId("python.builtins.open"): (_Kind.FILE, ("opener", 7)),
+    SymbolId("python.io.open"): (_Kind.FILE, ("opener", 7)),
+    _ZIPFILE: (_Kind.ARCHIVE, None),
+}
+# Methods that read, write or close a file or an archive, or extract the archive,
+# which creates no link: they return data, never their object or a path below it,
+# and hand neither to the code of their arguments.
+_METHODS: Mapping[_Kind, frozenset[str]] = {
+    _Kind.FILE: frozenset(
+        {"read", "readline", "readlines", "write", "writelines", "flush", "seek", "tell", "close"}
+    ),
+    _Kind.ARCHIVE: frozenset(
+        {"namelist", "infolist", "getinfo", "read", "testzip", "extractall", "close"}
+    ),
+}
 
 
 class UnsafeArchivePlugin(SymbolCallDetector):
@@ -213,41 +244,93 @@ class _Flow:
 
     def reached_before(self, call: Call, root: Value) -> bool:
         """Whether anything may reach the directory ``root`` names before ``call``
-        extracts into it: a use of ``root``, or of a path built from it, that may run
-        before ``call`` on the same directory and that neither builds a path (whose
-        uses count in turn) nor extracts a ZIP archive into it. A call that receives
-        it, a closure that captures it, a store or anything else counts, since it may
-        create a link there."""
+        extracts into it: a use of ``root``, or of a value derived from it, that may
+        run before ``call`` on the same directory and that ``derived`` does not follow.
+        A call that receives one, a closure that captures it, a store or anything else
+        counts, since it may create a link there."""
 
         at = self.uses.definition(call.result)
         assert at.block is not None, "a call is an instruction of a block"
         end = Use(at.block, at.index)
         created = self.uses.definition(root)
-        pending, seen = [root], {root}
+        pending = [(root, _Kind.PATH)]
+        seen = set(pending)
         while pending:
-            value = pending.pop()
+            value, kind = pending.pop()
             for use, reader in readers(self.function, self.uses, value):
                 if reader is call:
                     continue
-                derived = self.built(reader, value)
-                if derived is None and isinstance(reader, Call) and self.extracts_zip_into(reader, value):
-                    # ``extract`` returns the path it wrote, below the directory.
-                    derived = reader.result
+                derived = self.derived(reader, value, kind)
                 if derived is None:
                     if may_reach(self.function, use, end, avoiding=created):
                         return True
-                elif derived not in seen:
-                    seen.add(derived)
-                    pending.append(derived)
+                    continue
+                for item in derived:
+                    if item not in seen:
+                        seen.add(item)
+                        pending.append(item)
         return False
+
+    def derived(
+        self, reader: Instruction | Terminator, value: Value, kind: _Kind
+    ) -> tuple[tuple[Value, _Kind], ...] | None:
+        """What ``reader`` derives from ``value``, of kind ``kind``, that may still name
+        the directory, each with its kind; None when ``reader`` may reach the directory
+        itself. A path may be built on, opened or extracted into; a file or an archive
+        opened there may be entered, closed and have its methods read; those methods
+        may be called."""
+
+        if isinstance(reader, Phi):
+            return ((reader.result, kind),)
+        if kind is _Kind.METHOD:
+            return () if isinstance(reader, Call) and reader.callee == value else None
+        if kind is not _Kind.PATH:
+            if isinstance(reader, WithEnter):
+                return ((reader.result, kind),)
+            if isinstance(reader, WithExit):
+                return ()
+            if isinstance(reader, GetAttr) and reader.attribute in _METHODS[kind]:
+                return ((reader.result, _Kind.METHOD),)
+            return None
+        built = self.built(reader, value)
+        if built is not None:
+            return ((built, _Kind.PATH),)
+        if not isinstance(reader, Call):
+            return None
+        if self.extracts_zip_into(reader, value):
+            # ``extract`` returns the path it wrote, below the directory.
+            return ((reader.result, _Kind.PATH),)
+        opened = self.opened(reader, value)
+        return None if opened is None else ((reader.result, opened),)
+
+    def opened(self, reader: Call, value: Value) -> _Kind | None:
+        """What ``reader`` opens the path ``value`` as, a file or a ZIP archive, when it
+        hands that path to no code of the program."""
+
+        if reader.starred or reader.arguments[:1] != (value,):
+            return None
+        symbol = self.symbols.get(reader.callee)
+        opening = None if symbol is None else _OPENS.get(symbol)
+        if opening is None:
+            return None
+        kind, receiver = opening
+        if receiver is not None:
+            keyword, position = receiver
+            handed = (
+                *reader.arguments[position : position + 1],
+                *(v for name, v in reader.keywords if name in (keyword, None)),
+            )
+            if not all(self.plain(v) for v in handed):
+                return None
+        return kind
 
     def built(self, reader: Instruction | Terminator, value: Value) -> Value | None:
         """The path ``reader`` builds from ``value``, handing it to no code of the
         program, or None. A join, ``+`` and ``/`` hand ``value`` to the methods of
         their other operands (``__radd__``, ``__rtruediv__``, ``__truediv__``), an
         f-string to ``__format__`` of the parts it is the specification of: they build
-        a path only when those are plain. A phi, a ``with`` statement and reading a
-        path's ``name`` or ``parent`` run only code of ``value``'s own type."""
+        a path only when those are plain. A ``with`` statement and reading a path's
+        ``name`` or ``parent`` run only code of ``value``'s own type."""
 
         if isinstance(reader, Call):
             method = self.defs.get(reader.callee)
@@ -259,7 +342,7 @@ class _Flow:
             operands = (reader.left, reader.right)
         elif isinstance(reader, BuildString):
             operands = _specified(reader, value)
-        elif isinstance(reader, Phi | WithEnter) or (
+        elif isinstance(reader, WithEnter) or (
             isinstance(reader, GetAttr) and reader.attribute in _PURE_ATTRIBUTES
         ):
             return reader.result
