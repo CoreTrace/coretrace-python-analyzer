@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import io
 import os
+import shutil
 import stat
 import sys
 import tempfile
@@ -588,6 +589,45 @@ def test_names_of_an_archive_whose_members_are_only_consulted_are_not_reported()
     )
 
     assert lines(text) == []
+
+
+def test_cpython_copies_a_link_as_a_link_when_told_not_to_follow_it(tmp_path: Path) -> None:
+    (tmp_path / "outside").mkdir()
+    os.symlink(tmp_path / "outside", tmp_path / "link")
+    destination = tempfile.mkdtemp(dir=tmp_path)
+
+    shutil.copy(tmp_path / "link", destination, follow_symlinks=False)
+    with crafted_archive() as archive:
+        archive.extractall(path=destination)
+
+    assert (tmp_path / "outside" / "written.txt").is_file()
+
+
+def test_cpython_copies_the_file_a_link_points_to_when_following_it(tmp_path: Path) -> None:
+    (tmp_path / "file").write_text("x")
+    os.symlink(tmp_path / "file", tmp_path / "link")
+    destination = tempfile.mkdtemp(dir=tmp_path)
+
+    shutil.copy(tmp_path / "link", destination)
+
+    assert sorted(os.listdir(destination)) == ["link"]
+    assert not os.path.islink(os.path.join(destination, "link"))
+
+
+def test_cpython_hands_the_destination_of_a_copy_to_the_methods_of_its_source(tmp_path: Path) -> None:
+    class Source(str):
+        def __getitem__(self, key: object) -> PlantingName:
+            return planting_name(tmp_path / "outside", str.__getitem__(self, key))  # type: ignore[index]
+
+    (tmp_path / "outside").mkdir()
+    (tmp_path / "source").write_text("x")
+    destination = tempfile.mkdtemp(dir=tmp_path)
+
+    shutil.copy(Source(tmp_path / "source"), destination)
+    with crafted_archive() as archive:
+        archive.extractall(path=destination)
+
+    assert (tmp_path / "outside" / "written.txt").is_file()
 
 
 def test_a_path_joined_to_a_module_level_name_rebound_is_reported() -> None:
