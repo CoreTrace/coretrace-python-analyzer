@@ -42,6 +42,7 @@ from coretrace_python.ir.model import (
     UnaryOp,
     Value,
     WithEnter,
+    WithExit,
 )
 from coretrace_python.ir.ssa import SSAAnalysis
 from coretrace_python.plugins import CallReport, PluginContext, SymbolCallDetector
@@ -56,6 +57,8 @@ _ZIP_DESTINATIONS = {
     for opener in ("zipfile.ZipFile", "zipfile.Path")
     for method, position in (("extractall", 0), ("extract", 1))
 }
+_ZIPFILE = SymbolId("python.zipfile.ZipFile")
+_NAMELIST = SymbolId("python.zipfile.ZipFile.namelist")
 _MKDTEMP = SymbolId("python.tempfile.mkdtemp")
 _TEMPORARY_DIRECTORY = SymbolId("python.tempfile.TemporaryDirectory")
 _JOINS = frozenset(SymbolId(f"python.{module}.join") for module in ("os.path", "posixpath", "ntpath"))
@@ -69,6 +72,9 @@ _SAME_PATH = frozenset({SymbolId("python.os.fspath"), SymbolId("python.builtins.
 # subclass among them receives it in ``__radd__``.
 _BUILDERS = _JOINS | _PATH_CLASSES | _SAME_PATH
 _PURE_ATTRIBUTES = frozenset({"name", "parent", "joinpath"})
+# Methods of a ``zipfile.ZipFile`` that write no member and return no member object:
+# ``namelist`` returns a new list of the names.
+_NAMES_KEPT = frozenset({"namelist", "read", "testzip", "extract", "extractall", "close"})
 
 
 class UnsafeArchivePlugin(SymbolCallDetector):
@@ -271,8 +277,10 @@ class _Flow:
 
     def plain(self, value: Value) -> bool:
         """Whether ``value`` is of a built-in type, items included, so that handing it a
-        path runs no code of the program: a constant, an f-string or an operation on
-        plain values."""
+        path runs no code of the program: a constant, an f-string, an operation on
+        plain values, or the names of an archive that ``names_read`` keeps as ``zipfile``
+        decoded them, as long as nothing but subscripts reads that new list, which could
+        add other items."""
 
         definition = self.defs.get(value)
         if isinstance(definition, Constant | BuildString):
@@ -285,4 +293,42 @@ class _Flow:
             return self.plain(definition.object) and self.plain(definition.key)
         if isinstance(definition, BuildSlice):
             return all(part is None or self.plain(part) for part in (definition.lower, definition.upper, definition.step))
+        if isinstance(definition, Call) and self.symbols.get(definition.callee) == _NAMELIST:
+            method = self.defs.get(definition.callee)
+            return (
+                isinstance(method, GetAttr)
+                and self.names_read(method.object)
+                and all(
+                    isinstance(reader, GetItem) and reader.object == value
+                    for _, reader in readers(self.function, self.uses, value)
+                )
+            )
         return False
+
+    def names_read(self, archive: Value) -> bool:
+        """Whether ``archive``, a ``zipfile.ZipFile`` entered by a ``with`` statement or
+        not, lists only the names it decoded from the file: the program writes no member
+        to it and reaches none of its member objects, whose name it could set, since it
+        only calls the methods of ``_NAMES_KEPT`` on it."""
+
+        definition = self.defs.get(archive)
+        if isinstance(definition, WithEnter):
+            archive = definition.context
+            definition = self.defs.get(archive)
+        if not isinstance(definition, Call) or self.symbols.get(definition.callee) != _ZIPFILE:
+            return False
+        opened = [archive]
+        for value in opened:
+            for _, reader in readers(self.function, self.uses, value):
+                if isinstance(reader, WithEnter):
+                    opened.append(reader.result)
+                elif isinstance(reader, GetAttr) and reader.attribute in _NAMES_KEPT:
+                    method = reader.result
+                    if not all(
+                        isinstance(call, Call) and call.callee == method
+                        for _, call in readers(self.function, self.uses, method)
+                    ):
+                        return False
+                elif not isinstance(reader, WithExit):
+                    return False
+        return True
