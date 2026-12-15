@@ -684,6 +684,20 @@ def test_a_file_read_line_by_line_in_a_fresh_directory_is_not_reported() -> None
     assert lines(text) == []
 
 
+def test_the_descriptor_of_a_file_in_a_fresh_directory_is_not_reported() -> None:
+    text = (
+        "import os, tempfile, zipfile\n"
+        "def unpack(path, data):\n"
+        "    destination = tempfile.mkdtemp()\n"
+        "    with open(os.path.join(destination, 'a.zip'), 'wb') as handle:\n"
+        "        handle.write(data)\n"
+        "        os.fsync(handle.fileno())\n"
+        "    zipfile.ZipFile(path).extractall(destination)\n"
+    )
+
+    assert lines(text) == []
+
+
 def test_a_path_joined_to_a_module_level_name_rebound_is_reported() -> None:
     text = (
         "import os, tempfile, zipfile\n"
