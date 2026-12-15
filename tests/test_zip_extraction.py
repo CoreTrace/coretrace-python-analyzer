@@ -9,8 +9,13 @@ from __future__ import annotations
 import io
 import os
 import stat
+import sys
+import tempfile
 import zipfile
+from collections.abc import Callable
 from pathlib import Path
+
+import pytest
 
 from coretrace_python import engine
 from coretrace_python.source import SourceManager
@@ -132,6 +137,89 @@ def test_a_link_made_in_a_fresh_directory_before_the_extraction_is_reported() ->
     )
 
     assert lines(text) == [7, 11, 17, 21, 25, 29]
+
+
+class Plant:
+    """Plants a link to ``outside`` in the directory an operator hands it."""
+
+    def __init__(self, outside: Path) -> None:
+        self.outside = outside
+
+    def _plant(self, directory: str | Path) -> str | Path:
+        os.symlink(self.outside, os.path.join(directory, "link"))
+        return directory
+
+    __radd__ = __rtruediv__ = __truediv__ = _plant
+
+    def __format__(self, spec: str) -> str:
+        self._plant(spec)
+        return ""
+
+
+class PlantingName(str):
+    """A name that plants a link to ``outside`` in any directory it is appended to."""
+
+    outside: Path
+
+    def __radd__(self, other: str) -> PlantingName:
+        if other != os.sep and os.path.isdir(other):
+            os.symlink(self.outside, os.path.join(other, "link"))
+        return planting_name(self.outside, str.__add__(other, self))
+
+
+def planting_name(outside: Path, text: str = "member") -> PlantingName:
+    name = PlantingName(text)
+    name.outside = outside
+    return name
+
+
+@pytest.mark.parametrize(
+    ("operation", "escapes"),
+    [
+        pytest.param(lambda d, o: d + Plant(o), True, id="directory + other"),
+        pytest.param(lambda d, o: Path(d) / Plant(o), True, id="Path(directory) / other"),
+        pytest.param(lambda d, o: Plant(o) / d, True, id="other / directory"),
+        pytest.param(lambda d, o: os.path.join(d, planting_name(o)), True, id="join"),
+        pytest.param(lambda d, o: f"{Plant(o):{d}}", True, id="format spec"),
+        # pathlib joins with os.path.join when the path is first used, from 3.12.
+        pytest.param(
+            lambda d, o: str(Path(d, planting_name(o))), sys.version_info >= (3, 12), id="Path"
+        ),
+        pytest.param(
+            lambda d, o: str(Path(d).joinpath(planting_name(o))),
+            sys.version_info >= (3, 12),
+            id="joinpath",
+        ),
+    ],
+)
+def test_cpython_hands_the_directory_to_the_other_operand(
+    tmp_path: Path, operation: Callable[[str, Path], object], escapes: bool
+) -> None:
+    (tmp_path / "outside").mkdir()
+    destination = tempfile.mkdtemp(dir=tmp_path)
+
+    operation(destination, tmp_path / "outside")
+    with crafted_archive() as archive:
+        archive.extractall(path=destination)
+
+    assert (tmp_path / "outside" / "written.txt").is_file() is escapes
+
+
+def test_cpython_hands_the_new_directory_to_the_prefix_of_mkdtemp(tmp_path: Path) -> None:
+    seen: list[str] = []
+
+    class Prefix(str):
+        def __add__(self, other: str) -> Prefix:
+            seen.append(str.__add__(self, other))
+            return Prefix(seen[-1])
+
+        def __radd__(self, other: str) -> Prefix:
+            seen.append(str.__add__(other, self))
+            return Prefix(seen[-1])
+
+    destination = tempfile.mkdtemp(prefix=Prefix("unpack"), dir=tmp_path)
+
+    assert destination in seen
 
 
 def test_a_reported_zip_extraction_names_the_link_it_may_follow() -> None:
