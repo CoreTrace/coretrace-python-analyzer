@@ -196,11 +196,14 @@ class MakeClass(Operands):
 
 @dataclass(frozen=True)
 class BuildString(Operands):
-    """An f-string: its constant and formatted parts, in order."""
+    """An f-string: its constant and formatted parts, in order. ``spec_of`` gives, for
+    each part, the index of the part whose format specification holds it, None for the
+    others: ``format`` hands that part's text to the other's ``__format__``."""
 
     result: Value
     location: SourceSpan
     parts: tuple[Value, ...]
+    spec_of: tuple[int | None, ...] = ()
 
 
 @dataclass(frozen=True)

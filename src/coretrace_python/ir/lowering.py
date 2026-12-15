@@ -199,7 +199,7 @@ class _FunctionLowerer:
             return self.emit(BuildDict(self.new_value(), node.span, items, unpacked))
         if isinstance(node, nodes.FormattedString):
             parts = tuple(self.expression(part) for part in node.parts)
-            return self.emit(BuildString(self.new_value(), node.span, parts))
+            return self.emit(BuildString(self.new_value(), node.span, parts, node.spec_of))
         if isinstance(node, nodes.Slice):
             bounds = [self.expression(b) if b is not None else None for b in (node.lower, node.upper, node.step)]
             return self.emit(BuildSlice(self.new_value(), node.span, bounds[0], bounds[1], bounds[2]))
