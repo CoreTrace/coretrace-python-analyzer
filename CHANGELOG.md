@@ -48,6 +48,14 @@
   them with `infolist()`, looks one up with `getinfo()`, reads their attributes, asks
   `is_dir()` or hands them to the archive's `read` and `extract`. Renaming a member,
   appending one to the list or passing one to a function still makes its names unknown.
+- `unsafe-archive-extraction` also lets a function, before extracting into a directory it
+  has just created, read a file there line by line, number it with `fileno`, change
+  permissions below the directory or keep the directory private, copy a regular file
+  there with `shutil.copy`, and join to it a module-level name bound once to a string.
+  The source of `shutil.copy` must be of a built-in type, since `os.path.basename` hands
+  it the destination. `shutil.copy(..., follow_symlinks=False)`, which copies a link as a
+  link, and a mode granting the group or others anything on the directory itself keep
+  the extraction reported.
 
 ## 0.25.0 (2026-11-01)
 
