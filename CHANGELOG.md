@@ -27,6 +27,22 @@
   use is to read a property of the algorithm, `digest_size`, `block_size` or `name`, such
   as the length of a salt. A hash of data, or an empty one updated, digested, returned or
   passed on, is still reported.
+- `unsafe-archive-extraction` no longer reports a `zipfile` extraction into a directory
+  the function has just created, `tempfile.mkdtemp()` or a `tempfile.TemporaryDirectory()`,
+  or a new path below one built from constant components, when nothing may have reached
+  that directory before: CPython drops `..` components and absolute prefixes and writes a
+  link member as a plain file. Before the extraction, the function may build paths there,
+  create directories and write and read regular files there (`open`, `os.makedirs`,
+  pathlib methods such as `write_bytes`), open a `ZipFile` there and extract ZIP archives
+  into it, as long as it hands the path to no code of the program: `d + x`,
+  `Path(d) / x`, `x / d`, `os.path.join(d, x)`, `f"{x:{d}}"`, `open(..., opener=x)` and
+  `mkdtemp(prefix=x)` call methods of `x` with the path, so they keep the extraction
+  reported unless `x` is a constant, an f-string or a name an archive decoded from its
+  file, the program writing and renaming none of its members. Any other use that may run
+  before the extraction, such as passing the directory, a file or an archive opened there
+  to a function, keeps it reported, since it may have made a link there. So does any
+  other destination, with a message naming the link it may follow. `tarfile` without a
+  `filter` and `shutil.unpack_archive` are reported as before.
 
 ## 0.25.0 (2026-11-01)
 
