@@ -433,6 +433,23 @@ def test_a_zip_file_written_into_a_fresh_directory_and_extracted_there_is_not_re
     assert lines(text) == []
 
 
+def test_entries_made_with_pathlib_and_os_in_a_fresh_directory_are_not_reported() -> None:
+    text = (
+        "import os, pathlib, tempfile, zipfile\n"
+        "def with_pathlib(data):\n"
+        "    destination = pathlib.Path(tempfile.mkdtemp())\n"
+        "    archive = destination / 'a.zip'\n"
+        "    archive.write_bytes(data)\n"
+        "    os.makedirs(os.path.join(destination, 'out'), exist_ok=True)\n"
+        "    if os.path.exists(archive):\n"
+        "        with archive.open('rb') as handle:\n"
+        "            handle.read()\n"
+        "    zipfile.ZipFile(archive).extractall(destination / 'out')\n"
+    )
+
+    assert lines(text) == []
+
+
 def test_cpython_hands_the_path_to_the_opener_of_open(tmp_path: Path) -> None:
     seen: list[str] = []
 
