@@ -568,3 +568,23 @@ def test_names_of_an_archive_whose_members_the_program_changes_are_reported() ->
     )
 
     assert lines(text) == [7, 13, 19, 26]
+
+
+def test_names_of_an_archive_whose_members_are_only_consulted_are_not_reported() -> None:
+    text = (
+        "import os, tempfile, zipfile\n"
+        "def unpack(path, archive):\n"
+        "    destination = tempfile.mkdtemp()\n"
+        "    listed = zipfile.ZipFile(archive)\n"
+        "    sizes = [info.file_size for info in listed.infolist()]\n"
+        "    for info in listed.infolist():\n"
+        "        if info.is_dir():\n"
+        "            listed.read(info)\n"
+        "    first = listed.getinfo(listed.namelist()[0])\n"
+        "    count = len(listed.infolist()) + first.file_size + first.date_time[0]\n"
+        "    target = os.path.join(destination, listed.namelist()[0])\n"
+        "    zipfile.ZipFile(path).extractall(destination)\n"
+        "    return target, sizes, count\n"
+    )
+
+    assert lines(text) == []
