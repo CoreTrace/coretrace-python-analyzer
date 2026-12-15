@@ -276,6 +276,32 @@ def test_a_fresh_directory_handed_to_the_program_s_code_is_reported() -> None:
     assert lines(text) == [5, 9, 13, 17, 21, 25, 27, 29, 33]
 
 
+def test_names_an_archive_may_not_have_decoded_are_reported() -> None:
+    text = (
+        "import os, tempfile, zipfile\n"
+        "def names_rearranged(path, archive, name):\n"
+        "    destination = tempfile.mkdtemp()\n"
+        "    names = zipfile.ZipFile(archive).namelist()\n"
+        "    names.insert(0, name)\n"
+        "    os.path.join(destination, names[0])\n"
+        "    zipfile.ZipFile(path).extractall(destination)\n"
+        "def names_written_by_the_program(path, archive, info):\n"
+        "    destination = tempfile.mkdtemp()\n"
+        "    written = zipfile.ZipFile(archive, 'a')\n"
+        "    written.writestr(info, b'')\n"
+        "    os.path.join(destination, written.namelist()[-1])\n"
+        "    zipfile.ZipFile(path).extractall(destination)\n"
+        "def member_renamed(path, archive, name):\n"
+        "    destination = tempfile.mkdtemp()\n"
+        "    listed = zipfile.ZipFile(archive)\n"
+        "    listed.getinfo('member').filename = name\n"
+        "    os.path.join(destination, listed.namelist()[0])\n"
+        "    zipfile.ZipFile(path).extractall(destination)\n"
+    )
+
+    assert lines(text) == [7, 13, 19]
+
+
 def test_a_link_made_beside_a_member_extracted_first_is_reported() -> None:
     text = (
         "import os, tempfile, zipfile\n"
