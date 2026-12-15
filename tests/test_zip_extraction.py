@@ -363,6 +363,48 @@ def test_an_f_string_that_formats_a_fresh_directory_without_a_specification_is_n
     assert lines(text) == []
 
 
+def test_names_an_archive_decoded_from_its_file_are_not_reported() -> None:
+    text = (
+        "import os, tempfile, zipfile\n"
+        "def unpack(path, archive):\n"
+        "    destination = tempfile.mkdtemp()\n"
+        "    first = os.path.join(destination, zipfile.ZipFile(archive).namelist()[0][:-1])\n"
+        "    with zipfile.ZipFile(archive, 'a') as appended:\n"
+        "        last = os.path.join(destination, appended.namelist()[-1])\n"
+        "    zipfile.ZipFile(path).extractall(destination)\n"
+        "    return first, last\n"
+    )
+
+    assert lines(text) == []
+
+
+def test_a_retried_extraction_into_one_temporary_directory_is_not_reported() -> None:
+    # cookiecutter 2.1.0, ``zipfile.unzip``: one ``mkdtemp()``, a path built from it
+    # and the first name of the archive for later, and an extraction into it again
+    # with each password tried.
+    text = (
+        "import os, tempfile, zipfile\n"
+        "def unzip(path, read_password):\n"
+        "    zip_file = zipfile.ZipFile(path)\n"
+        "    project_name = zip_file.namelist()[0][:-1]\n"
+        "    unzip_base = tempfile.mkdtemp()\n"
+        "    unzip_path = os.path.join(unzip_base, project_name)\n"
+        "    try:\n"
+        "        zip_file.extractall(path=unzip_base)\n"
+        "    except RuntimeError:\n"
+        "        retry = 0\n"
+        "        while retry is not None:\n"
+        "            try:\n"
+        "                zip_file.extractall(path=unzip_base, pwd=read_password().encode())\n"
+        "                retry = None\n"
+        "            except RuntimeError:\n"
+        "                retry += 1\n"
+        "    return unzip_path\n"
+    )
+
+    assert lines(text) == []
+
+
 def test_what_happens_to_the_directory_after_the_extraction_does_not_count() -> None:
     text = (
         "import os, shutil, tempfile, zipfile\n"
