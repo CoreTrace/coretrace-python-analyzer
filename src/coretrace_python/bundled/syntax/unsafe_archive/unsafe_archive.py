@@ -11,7 +11,8 @@ one, and nothing may have made a link there before the extraction. Such a direct
 private to its owner, so only the program can: through a use of the directory, or of a
 value derived from it, that ``_Flow.derived`` does not follow. It follows building
 paths with plain values only, the operations of ``_FUNCTIONS`` and ``_METHODS``, which
-make no link, and ZIP extractions, which make no link either. A value is plain when it is of a built-in type, items included: an operator, a
+make no link and keep the directory private, and ZIP extractions, which make no link
+either. A value is plain when it is of a built-in type, items included: an operator, a
 join, ``mkdtemp`` or an argument an operation hands the path to would otherwise run
 code of the program with the path. Any other extraction is reported.
 ``shutil.unpack_archive`` is reported, since it may unpack a tar archive."""
@@ -84,11 +85,13 @@ _PURE_ATTRIBUTES = frozenset({"name", "parent", "joinpath"})
 class _Kind(Enum):
     """What a value derived from the directory is."""
 
-    PATH = auto()  # the directory, or a path below it
+    PATH = auto()  # the directory, or a path that may be it
+    BELOW = auto()  # a path that is not the directory itself
     FILE = auto()  # a file object open on a path there
     ARCHIVE = auto()  # a ``zipfile.ZipFile`` open on a path there
 
 
+_PATHS = frozenset({_Kind.PATH, _Kind.BELOW})
 # An argument of a call, by keyword and by position.
 _Argument = tuple[str | None, int | None]
 
@@ -96,19 +99,22 @@ _Argument = tuple[str | None, int | None]
 @dataclass(frozen=True)
 class _Operation:
     """What an operation does with a path there, or with a file or an archive opened
-    there, when it makes no link there. ``returns`` is the kind of its result, None for
-    data that names nothing there; ``handed`` are the arguments it hands the path to,
-    which must be plain."""
+    there, when it makes no link there and keeps the directory private. ``returns`` is
+    the kind of its result, None for data that names nothing there; ``handed`` are the
+    arguments it hands the path to, which must be plain; ``mode`` is the permissions
+    it sets, which must keep the directory itself private."""
 
     returns: _Kind | None = None
     handed: tuple[_Argument, ...] = ()
+    mode: _Argument | None = None
 
 
 @dataclass(frozen=True)
 class _Bound:
-    """A method read from a path, a file or an archive, not called yet."""
+    """A method read from a value of kind ``receiver``, not called yet."""
 
     operation: _Operation
+    receiver: _Kind
 
 
 _DATA = _Operation()
@@ -125,6 +131,8 @@ _FUNCTIONS: Mapping[SymbolId, tuple[int, _Operation]] = {
         SymbolId(f"python.{name}"): (0, _DATA)
         for name in ("os.makedirs", "os.mkdir", "os.path.exists", "os.path.isdir", "os.path.isfile")
     },
+    # It sets the given permissions.
+    SymbolId("python.os.chmod"): (0, _Operation(mode=("mode", 1))),
 }
 # Methods of a pathlib path that create a directory or a regular file there, write or
 # read one, or test what is there; ``open`` returns a file object.
@@ -141,6 +149,7 @@ _PATH_METHODS: Mapping[str, _Operation] = {
 # None hands its object or a path there to the code of its arguments.
 _METHODS: Mapping[_Kind, Mapping[str, _Operation]] = {
     _Kind.PATH: _PATH_METHODS,
+    _Kind.BELOW: _PATH_METHODS,
     _Kind.FILE: dict.fromkeys(
         ("read", "readline", "readlines", "write", "writelines", "flush", "seek", "tell", "close", "fileno"), _DATA
     ),
@@ -300,6 +309,15 @@ def _relative(definition: Instruction | None) -> bool:
     return ".." not in re.split(r"[/\\]", part)
 
 
+def _descends(definition: Instruction | None) -> bool:
+    """Whether ``definition`` is a constant relative path that names something below the
+    directory it is joined to, not the directory itself."""
+
+    if not isinstance(definition, Constant) or not _relative(definition):
+        return False
+    return any(part not in ("", ".") for part in re.split(r"[/\\]", str(definition.value)))
+
+
 @dataclass(frozen=True)
 class _Flow:
     """The values of one function and where they are read."""
@@ -392,15 +410,15 @@ class _Flow:
         if isinstance(reader, Phi):
             return ((reader.result, kind),)
         if isinstance(kind, _Bound):
-            if isinstance(reader, Call) and reader.callee == value and self.allows(kind.operation, reader):
+            if isinstance(reader, Call) and reader.callee == value and self.allows(kind.operation, reader, kind.receiver):
                 return _result(reader, kind.operation)
             return None
         if isinstance(reader, GetAttr):
             operation = _METHODS[kind].get(reader.attribute)
             if operation is not None:
-                return ((reader.result, _Bound(operation)),)
-        if kind is _Kind.PATH:
-            return self.from_path(reader, value)
+                return ((reader.result, _Bound(operation, kind)),)
+        if kind in _PATHS:
+            return self.from_path(reader, value, kind)
         if isinstance(reader, WithEnter) or (kind is _Kind.FILE and isinstance(reader, GetIter)):
             return ((reader.result, kind),)
         if isinstance(reader, WithExit) or (kind is _Kind.FILE and isinstance(reader, ForNext)):
@@ -408,11 +426,11 @@ class _Flow:
         return None
 
     def from_path(
-        self, reader: Instruction | Terminator, value: Value
+        self, reader: Instruction | Terminator, value: Value, kind: _Kind
     ) -> tuple[tuple[Value, _Kind | _Bound], ...] | None:
-        built = self.built(reader, value)
+        built = self.built(reader, value, kind)
         if built is not None:
-            return ((built, _Kind.PATH),)
+            return (built,)
         if isinstance(reader, Call):
             if self.extracts_zip_into(reader, value):
                 # ``extract`` returns the path it wrote: below the directory, or itself.
@@ -422,49 +440,77 @@ class _Flow:
             if (
                 entry is not None
                 and reader.arguments[entry[0] : entry[0] + 1] == (value,)
-                and self.allows(entry[1], reader)
+                and self.allows(entry[1], reader, kind)
             ):
                 return _result(reader, entry[1])
         return None
 
-    def allows(self, operation: _Operation, call: Call) -> bool:
-        """Whether ``call`` runs ``operation`` handing the path to no code of the
-        program."""
+    def allows(self, operation: _Operation, call: Call, kind: _Kind) -> bool:
+        """Whether ``call`` runs ``operation`` on a value of kind ``kind`` handing the
+        path to no code of the program, making no link and keeping the directory
+        private. Below a directory private to its owner, no other user reaches anything,
+        whatever its permissions; the directory itself stays private when its mode
+        grants nothing to the group and others."""
 
         if call.starred:  # after ``*args``, which argument is which is unknown
             return False
-        return all(self.plain(value) for argument in operation.handed for value in _arguments(call, argument))
+        if not all(self.plain(value) for argument in operation.handed for value in _arguments(call, argument)):
+            return False
+        if operation.mode is None or kind is _Kind.BELOW:
+            return True
+        modes = _arguments(call, operation.mode)
+        return bool(modes) and all(
+            type(mode := self.constant(value)) is int and mode & 0o077 == 0 for value in modes
+        )
 
-    def built(self, reader: Instruction | Terminator, value: Value) -> Value | None:
+    def built(self, reader: Instruction | Terminator, value: Value, kind: _Kind) -> tuple[Value, _Kind] | None:
         """The path ``reader`` builds from ``value``, handing it to no code of the
-        program, or None. A join, ``+`` and ``/`` hand ``value`` to the methods of
-        their other operands (``__radd__``, ``__rtruediv__``, ``__truediv__``), an
-        f-string to ``__format__`` of the parts it is the specification of: they build
-        a path only when those are plain. A ``with`` statement and reading a path's
-        ``name`` or ``parent`` run only code of ``value``'s own type."""
+        program, with its kind, or None. A join, ``+`` and ``/`` hand ``value`` to the
+        methods of their other operands (``__radd__``, ``__rtruediv__``,
+        ``__truediv__``), an f-string to ``__format__`` of the parts it is the
+        specification of: they build a path only when those are plain. A ``with``
+        statement and reading a path's ``name`` or ``parent`` run only code of
+        ``value``'s own type. A path whose last part is a constant naming something
+        below is not the directory itself, whose name is random."""
 
+        last: Value | None = None
         if isinstance(reader, Call):
             method = self.defs.get(reader.callee)
             joinpath = reader.callee == value and isinstance(method, GetAttr) and method.attribute == "joinpath"
             if not joinpath and (value not in reader.arguments or self.symbols.get(reader.callee) not in _BUILDERS):
                 return None
             operands = _operands(reader)
+            if reader.arguments and not reader.starred and not reader.keywords:
+                last = reader.arguments[-1]
         elif isinstance(reader, BinaryOp) and reader.operator in ("div", "add"):
             operands = (reader.left, reader.right)
+            last = reader.right if reader.operator == "div" else None
         elif isinstance(reader, BuildString):
             operands = _specified(reader, value)
         elif isinstance(reader, WithEnter) or (
             isinstance(reader, GetAttr) and reader.attribute in _PURE_ATTRIBUTES
         ):
-            return reader.result
+            joinpath = isinstance(reader, GetAttr) and reader.attribute == "joinpath"
+            return (reader.result, kind if joinpath else _Kind.PATH)
         else:
             return None
-        return reader.result if all(v == value or self.plain(v) for v in operands) else None
+        if not all(v == value or self.plain(v) for v in operands):
+            return None
+        if last == value:
+            return (reader.result, kind)
+        below = last is not None and _descends(self.defs.get(last))
+        return (reader.result, _Kind.BELOW if below else _Kind.PATH)
 
     def extracts_zip_into(self, reader: Call, value: Value) -> bool:
         symbol = self.symbols.get(reader.callee)
         position = None if symbol is None else _ZIP_DESTINATIONS.get(symbol)
         return position is not None and _destination(reader, position) == value
+
+    def constant(self, value: Value) -> object:
+        """The value of the constant ``value`` is, or ``self`` when it is none."""
+
+        definition = self.defs.get(value)
+        return definition.value if isinstance(definition, Constant) else self
 
     def plain_operands(self, call: Call) -> bool:
         return all(self.plain(value) for value in _operands(call))
