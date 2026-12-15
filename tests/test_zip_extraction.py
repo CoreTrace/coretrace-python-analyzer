@@ -602,3 +602,17 @@ def test_a_path_joined_to_a_module_level_name_rebound_is_reported() -> None:
     )
 
     assert lines(text) == [6]
+
+
+def test_a_path_joined_to_a_module_level_string_bound_once_is_not_reported() -> None:
+    text = (
+        "import os, tempfile, zipfile\n"
+        "NAME = 'project'\n"
+        "def unpack(path):\n"
+        "    destination = tempfile.mkdtemp()\n"
+        "    target = os.path.join(destination, NAME)\n"
+        "    zipfile.ZipFile(path).extractall(destination)\n"
+        "    return target\n"
+    )
+
+    assert lines(text) == []
