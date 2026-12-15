@@ -43,6 +43,11 @@
   to a function, keeps it reported, since it may have made a link there. So does any
   other destination, with a message naming the link it may follow. `tarfile` without a
   `filter` and `shutil.unpack_archive` are reported as before.
+- `unsafe-archive-extraction` counts a name an archive decoded from its file as a value
+  of a built-in type when the program only consults the archive's member objects: lists
+  them with `infolist()`, looks one up with `getinfo()`, reads their attributes, asks
+  `is_dir()` or hands them to the archive's `read` and `extract`. Renaming a member,
+  appending one to the list or passing one to a function still makes its names unknown.
 
 ## 0.25.0 (2026-11-01)
 
