@@ -108,10 +108,13 @@ class Dict:
 @dataclass(frozen=True, slots=True)
 class FormattedString:
     """An f-string: constant text and formatted expressions, in order. Conversions and
-    format specifications are dropped; expressions nested in a specification are parts."""
+    format specifications are dropped; expressions nested in a specification are parts.
+    ``spec_of`` gives, for each part, the index of the part whose specification holds
+    it, None for the others."""
 
     parts: tuple[Expression, ...]
     span: SourceSpan
+    spec_of: tuple[int | None, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
