@@ -667,6 +667,23 @@ def test_file_operations_that_may_open_or_link_the_directory_are_reported() -> N
     assert lines(text) == [5, 9, 13, 17, 22]
 
 
+def test_a_file_read_line_by_line_in_a_fresh_directory_is_not_reported() -> None:
+    text = (
+        "import os, tempfile, zipfile\n"
+        "def unpack(path, data):\n"
+        "    destination = tempfile.mkdtemp()\n"
+        "    listing = os.path.join(destination, 'listing')\n"
+        "    with open(listing, 'w') as handle:\n"
+        "        handle.write(data)\n"
+        "    with open(listing) as handle:\n"
+        "        names = [line.strip() for line in handle]\n"
+        "    zipfile.ZipFile(path).extractall(destination)\n"
+        "    return names\n"
+    )
+
+    assert lines(text) == []
+
+
 def test_a_path_joined_to_a_module_level_name_rebound_is_reported() -> None:
     text = (
         "import os, tempfile, zipfile\n"
