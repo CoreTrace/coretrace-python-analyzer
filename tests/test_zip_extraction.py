@@ -312,6 +312,19 @@ def test_a_fresh_directory_handed_to_constants_only_is_not_reported() -> None:
     assert lines(text) == []
 
 
+def test_an_f_string_that_formats_a_fresh_directory_without_a_specification_is_not_reported() -> None:
+    text = (
+        "import tempfile, zipfile\n"
+        "def unpack(path, name):\n"
+        "    destination = tempfile.mkdtemp()\n"
+        "    target = f'{destination}/{name!r:>{10}}'\n"
+        "    zipfile.ZipFile(path).extractall(destination)\n"
+        "    return target\n"
+    )
+
+    assert lines(text) == []
+
+
 def test_what_happens_to_the_directory_after_the_extraction_does_not_count() -> None:
     text = (
         "import os, shutil, tempfile, zipfile\n"
