@@ -1,8 +1,9 @@
 """``unsafe-archive-extraction`` and ``zipfile``. CPython drops ``..`` components and
 absolute prefixes from member names and writes a link member as a plain file, but it
 follows a link the destination already holds: ``link/x`` lands where ``link`` points.
-An extraction into a directory that may hold a link is reported, and so are ``tarfile``
-and ``shutil.unpack_archive``."""
+An extraction into a directory the function has just created, or a new path below it,
+that nothing may have reached before is safe and not reported; any other is.
+``tarfile`` and ``shutil.unpack_archive`` are reported either way."""
 
 from __future__ import annotations
 
@@ -74,6 +75,7 @@ def test_a_zip_extraction_into_a_directory_that_may_hold_links_is_reported() -> 
         "    zipfile.ZipFile(path).extractall(destination)\n"
         "    zipfile.ZipFile(path).extractall()\n"
         "    zipfile.ZipFile(path).extract(member)\n"
+        "    zipfile.ZipFile(path).extractall(os.path.join(tempfile.mkdtemp(), 'sub'))\n"
     )
 
     assert lines(text) == [3, 4, 5, 6]
@@ -260,6 +262,72 @@ def test_a_fresh_directory_handed_to_the_program_s_code_is_reported() -> None:
     )
 
     assert lines(text) == [5, 9, 13, 17, 21, 25, 27, 29, 33]
+
+
+def test_a_link_made_beside_a_member_extracted_first_is_reported() -> None:
+    text = (
+        "import os, tempfile, zipfile\n"
+        "def unpack(first, path, member, outside):\n"
+        "    destination = tempfile.mkdtemp()\n"
+        "    written = zipfile.ZipFile(first).extract(member, destination)\n"
+        "    os.symlink(outside, os.path.join(os.path.dirname(written), 'link'))\n"
+        "    zipfile.ZipFile(path).extractall(destination)\n"
+    )
+
+    assert lines(text) == [6]
+
+
+def test_a_zip_extraction_into_a_directory_just_created_is_not_reported() -> None:
+    text = (
+        "import os, pathlib, tempfile, zipfile\n"
+        "from tempfile import TemporaryDirectory, mkdtemp\n"
+        "def unpack(path, member, password):\n"
+        "    zipfile.ZipFile(path).extractall(tempfile.mkdtemp())\n"
+        "    base = mkdtemp(prefix='unpack')\n"
+        "    with zipfile.ZipFile(path) as archive:\n"
+        "        archive.extract(member, base)\n"
+        "        archive.extractall(path=base, pwd=password)\n"
+        "    with TemporaryDirectory() as directory:\n"
+        "        zipfile.ZipFile(path).extractall(os.path.join(directory, 'project'))\n"
+        "    zipfile.ZipFile(path).extractall(tempfile.TemporaryDirectory().name)\n"
+        "    zipfile.ZipFile(path).extractall(pathlib.Path(mkdtemp()) / 'sub' / 'deeper')\n"
+        "    zipfile.ZipFile(path).extractall(pathlib.Path(mkdtemp()).joinpath('a', 'b'))\n"
+    )
+
+    assert lines(text) == []
+
+
+def test_a_fresh_directory_handed_to_constants_only_is_not_reported() -> None:
+    text = (
+        "import pathlib, tempfile, zipfile\n"
+        "def unpack(path):\n"
+        "    destination = tempfile.mkdtemp()\n"
+        "    a = destination + '/sub'\n"
+        "    b = pathlib.Path(destination) / 'sub' / ('a' + 'b')\n"
+        "    c = 'prefix' + destination\n"
+        "    zipfile.ZipFile(path).extractall(destination)\n"
+        "    return a, b, c\n"
+    )
+
+    assert lines(text) == []
+
+
+def test_what_happens_to_the_directory_after_the_extraction_does_not_count() -> None:
+    text = (
+        "import os, shutil, tempfile, zipfile\n"
+        "def once(path, outside):\n"
+        "    destination = tempfile.mkdtemp()\n"
+        "    zipfile.ZipFile(path).extractall(destination)\n"
+        "    os.symlink(outside, os.path.join(destination, 'link'))\n"
+        "    shutil.rmtree(destination)\n"
+        "def a_new_directory_each_turn(path, outside, archives):\n"
+        "    for archive in archives:\n"
+        "        destination = tempfile.mkdtemp()\n"
+        "        zipfile.ZipFile(archive).extractall(destination)\n"
+        "        os.symlink(outside, os.path.join(destination, 'link'))\n"
+    )
+
+    assert lines(text) == []
 
 
 def test_a_reported_zip_extraction_names_the_link_it_may_follow() -> None:
