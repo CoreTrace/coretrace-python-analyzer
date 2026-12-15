@@ -236,6 +236,21 @@ def test_cpython_lists_the_member_names_the_program_set(tmp_path: Path) -> None:
         assert type(archive.namelist()[0]) is str
 
 
+def test_cpython_lists_the_names_it_decoded_while_members_are_only_consulted(tmp_path: Path) -> None:
+    name = planting_name(tmp_path)
+    with zipfile.ZipFile(tmp_path / "a.zip", "w") as archive:
+        archive.writestr("member", "x")
+    with zipfile.ZipFile(tmp_path / "a.zip") as archive:
+        assert [info.filename for info in archive.infolist()] == ["member"]
+        assert not archive.getinfo("member").is_dir()
+        assert type(archive.namelist()[0]) is str
+        archive.infolist()[0].filename = name
+        assert archive.namelist()[0] is name
+    with zipfile.ZipFile(tmp_path / "a.zip") as archive:
+        archive.infolist().append(zipfile.ZipInfo(name))
+        assert archive.namelist()[-1] is name
+
+
 def test_a_fresh_directory_handed_to_the_program_s_code_is_reported() -> None:
     text = (
         "import os, pathlib, tempfile, zipfile\n"
