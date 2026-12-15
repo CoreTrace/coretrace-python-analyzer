@@ -698,6 +698,21 @@ def test_the_descriptor_of_a_file_in_a_fresh_directory_is_not_reported() -> None
     assert lines(text) == []
 
 
+def test_permissions_that_keep_a_fresh_directory_private_are_not_reported() -> None:
+    text = (
+        "import os, pathlib, tempfile, zipfile\n"
+        "def unpack(path, mode):\n"
+        "    destination = tempfile.mkdtemp()\n"
+        "    script = os.path.join(destination, 'bin', 'run')\n"
+        "    os.chmod(script, 0o755)\n"
+        "    os.chmod(pathlib.Path(destination) / 'data', mode)\n"
+        "    os.chmod(destination, 0o700)\n"
+        "    zipfile.ZipFile(path).extractall(destination)\n"
+    )
+
+    assert lines(text) == []
+
+
 def test_a_path_joined_to_a_module_level_name_rebound_is_reported() -> None:
     text = (
         "import os, tempfile, zipfile\n"
