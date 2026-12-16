@@ -1,7 +1,7 @@
 name = "unsafe-archive-extraction"
 version = "1.0.0"
 plugin_api = ">=1,<2"
-requires = ["interprocedural.callgraph", "ir.defuse", "ir.ssa", "abstract.module_strings"]
+requires = ["interprocedural.callgraph", "ir.defuse", "ir.ssa", "abstract.module_strings", "semantic.scopes"]
 provides = ["vulnerability.unsafe-archive-extraction"]
 
 [entrypoint]

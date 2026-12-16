@@ -31,6 +31,7 @@ from coretrace_python.findings import RuleDescription, Severity
 from coretrace_python.hir import nodes
 from coretrace_python.interprocedural import CallGraph, CallGraphAnalysis
 from coretrace_python.ir.defuse import DefUse, DefUseAnalysis, Use, may_reach, readers
+from coretrace_python.ir.lowering import captured_names
 from coretrace_python.ir.model import (
     BinaryOp,
     BuildSlice,
@@ -44,6 +45,7 @@ from coretrace_python.ir.model import (
     GetIter,
     Global,
     Instruction,
+    MakeFunction,
     Phi,
     Terminator,
     UnaryOp,
@@ -53,7 +55,15 @@ from coretrace_python.ir.model import (
 )
 from coretrace_python.ir.ssa import SSAAnalysis
 from coretrace_python.plugins import CallReport, PluginContext, SymbolCallDetector
+from coretrace_python.semantic.scopes import (
+    BindingKind,
+    ScopeAnalysis,
+    ScopeId,
+    ScopeKind,
+    ScopeTable,
+)
 from coretrace_python.semantic.symbols import SymbolId
+from coretrace_python.source import SourceSpan
 
 _OPENERS = ("tarfile.open", "tarfile.TarFile", "tarfile.TarFile.open", "zipfile.ZipFile", "zipfile.Path")
 _EXTRACTORS = tuple(f"{opener}.{method}" for opener in _OPENERS for method in ("extractall", "extract"))
@@ -223,7 +233,7 @@ class UnsafeArchivePlugin(SymbolCallDetector):
     }
     rule_id: ClassVar[str] = "unsafe-archive-extraction"
     requires: ClassVar[frozenset[AnyAnalysis]] = frozenset(
-        {SSAAnalysis, CallGraphAnalysis, DefUseAnalysis, ModuleStringsAnalysis}
+        {SSAAnalysis, CallGraphAnalysis, DefUseAnalysis, ModuleStringsAnalysis, ScopeAnalysis}
     )
     symbols: ClassVar[frozenset[SymbolId]] = frozenset(
         SymbolId(f"python.{p}") for p in (*_EXTRACTORS, "shutil.unpack_archive")
@@ -246,7 +256,7 @@ class UnsafeArchivePlugin(SymbolCallDetector):
         position = _ZIP_DESTINATIONS.get(symbol)
         if position is None:
             return True
-        module = _Module(ctx, ctx.get(CallGraphAnalysis), ctx.get(ModuleStringsAnalysis))
+        module = _Module(ctx, ctx.get(CallGraphAnalysis), ctx.get(ScopeAnalysis), ctx.get(ModuleStringsAnalysis))
         flow = module.flow(module.graph.name_of(function))
         root = flow.fresh_root(_destination(call, position))
         return root is None or flow.reached_before(call, root)
@@ -323,6 +333,7 @@ class _Module:
 
     ctx: PluginContext
     graph: CallGraph
+    scopes: ScopeTable
     strings: Mapping[str, str]
     flows: dict[str, _Flow] = field(default_factory=dict)
 
@@ -341,6 +352,66 @@ class _Module:
                 name,
             )
         return found
+
+    def parameter_plain(self, name: str, index: int) -> bool:
+        """Whether every call of the function ``name`` passes a plain value as its
+        parameter ``index``."""
+
+        function = self.graph.definitions[name]
+        calls = self.calls(function)
+        if calls is None or index >= len(function.parameters):
+            return False
+        return all(flow.passes_plain(call, function.parameters, index) for flow, call in calls)
+
+    def calls(self, function: nodes.Function) -> list[tuple[_Flow, Call]] | None:
+        """Every call of ``function``, or None when some call may not be in this module.
+        Only a function defined with ``def`` in another function, bound to its name
+        there and not decorated, which the IR does not apply, has its calls known, as
+        long as that function does not hand it on and no closure captures its name."""
+
+        if function.decorators:
+            return None
+        scope = self.scopes.scope_for(function)
+        parent = None if scope.parent is None else self.scopes.scope(scope.parent)
+        if parent is None or parent.kind is not ScopeKind.FUNCTION:
+            return None
+        binding = parent.bindings.get(function.name)
+        enclosing = self.by_scope().get(parent.id)
+        if binding is None or binding.kind is not BindingKind.FUNCTION or enclosing is None:
+            return None
+        made = tuple(
+            i.result
+            for i in self.flow(enclosing).instructions()
+            if isinstance(i, MakeFunction) and i.location == function.span
+        )
+        return self.calls_through(enclosing, made, function.name) if made else None
+
+    def calls_through(self, holder: str, held: tuple[Value, ...], target: str) -> list[tuple[_Flow, Call]] | None:
+        """The calls the function ``holder`` makes through ``held``, values of the
+        function named ``target``; None when it may hand it on, or when a closure it
+        defines captures that name and so may call it. Closures are found by the names
+        they capture, since a closure defined before the function captures its name
+        before the IR gives it a value."""
+
+        flow = self.flow(holder)
+        found: list[tuple[_Flow, Call]] = []
+        for value in held:
+            calls = flow.direct_calls(value)
+            if calls is None:
+                return None
+            found += [(flow, call) for call in calls]
+        for made in flow.instructions():
+            if isinstance(made, MakeFunction):
+                closure = self.by_span().get(made.location)
+                if closure is None or target in captured_names(self.graph.definitions[closure], self.scopes):
+                    return None
+        return found
+
+    def by_scope(self) -> Mapping[ScopeId, str]:
+        return {self.scopes.scope_for(f).id: name for name, f in self.graph.definitions.items()}
+
+    def by_span(self) -> Mapping[SourceSpan, str]:
+        return {f.span: name for name, f in self.graph.definitions.items()}
 
 
 @dataclass(frozen=True)
@@ -537,6 +608,40 @@ class _Flow:
         position = None if symbol is None else _ZIP_DESTINATIONS.get(symbol)
         return position is not None and _destination(reader, position) == value
 
+    def instructions(self) -> tuple[Instruction, ...]:
+        return tuple(i for block in self.function.blocks for i in block.instructions)
+
+    def direct_calls(self, value: Value) -> list[Call] | None:
+        """The calls of ``value``, a function, through phis; None when the function reads
+        it otherwise, as an argument, a return, a store or a closure's capture, which
+        may hand it on."""
+
+        calls: list[Call] = []
+        pending, seen = [value], {value}
+        while pending:
+            current = pending.pop()
+            for _, reader in readers(self.function, self.uses, current):
+                if isinstance(reader, Phi):
+                    if reader.result not in seen:
+                        seen.add(reader.result)
+                        pending.append(reader.result)
+                elif isinstance(reader, Call) and reader.callee == current and current not in _operands(reader):
+                    calls.append(reader)
+                else:
+                    return None
+        return calls
+
+    def passes_plain(self, call: Call, parameters: tuple[nodes.Parameter, ...], index: int) -> bool:
+        """Whether ``call`` passes a plain value as the parameter ``index`` of
+        ``parameters``, by position. Unpacked arguments may hold anything."""
+
+        parameter = parameters[index]
+        if call.starred or any(name in (None, parameter.name) for name, _ in call.keywords):
+            return False
+        if parameter.kind != "positional" or index >= len(call.arguments):
+            return False
+        return self.plain(call.arguments[index])
+
     def constant(self, value: Value) -> object:
         """The value of the constant ``value`` is, or ``self`` when it is none."""
 
@@ -549,11 +654,14 @@ class _Flow:
     def plain(self, value: Value) -> bool:
         """Whether ``value`` is of a built-in type, items included, so that handing it a
         path runs no code of the program: a constant, a module-level name bound once to
-        a string, an f-string, an operation on plain values, or the names of an archive
+        a string, an f-string, an operation on plain values, the names of an archive
         that ``names_read`` keeps as ``zipfile`` decoded them, as long as nothing but
-        subscripts reads that new list, which could add other items."""
+        subscripts reads that new list, which could add other items, or a parameter
+        every call passes a plain value to, as ``_Module.parameter_plain`` decides."""
 
         definition = self.defs.get(value)
+        if definition is None and value in self.function.parameters:
+            return self.module.parameter_plain(self.name, self.function.parameters.index(value))
         if isinstance(definition, Constant | BuildString):
             return True
         if isinstance(definition, Global):
