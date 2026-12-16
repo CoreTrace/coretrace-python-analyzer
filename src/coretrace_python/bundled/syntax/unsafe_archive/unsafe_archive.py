@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum, auto
 from typing import ClassVar
 
@@ -29,7 +29,7 @@ from coretrace_python.abstract.strings import ModuleStringsAnalysis
 from coretrace_python.analysis import AnyAnalysis
 from coretrace_python.findings import RuleDescription, Severity
 from coretrace_python.hir import nodes
-from coretrace_python.interprocedural import CallGraphAnalysis
+from coretrace_python.interprocedural import CallGraph, CallGraphAnalysis
 from coretrace_python.ir.defuse import DefUse, DefUseAnalysis, Use, may_reach, readers
 from coretrace_python.ir.model import (
     BinaryOp,
@@ -246,15 +246,8 @@ class UnsafeArchivePlugin(SymbolCallDetector):
         position = _ZIP_DESTINATIONS.get(symbol)
         if position is None:
             return True
-        ssa = ctx.get(SSAAnalysis, function)
-        graph = ctx.get(CallGraphAnalysis)
-        flow = _Flow(
-            ssa,
-            ctx.get(DefUseAnalysis, function),
-            {i.result: i for block in ssa.blocks for i in block.instructions if i.result is not None},
-            graph.symbols(graph.name_of(function)),
-            ctx.get(ModuleStringsAnalysis),
-        )
+        module = _Module(ctx, ctx.get(CallGraphAnalysis), ctx.get(ModuleStringsAnalysis))
+        flow = module.flow(module.graph.name_of(function))
         root = flow.fresh_root(_destination(call, position))
         return root is None or flow.reached_before(call, root)
 
@@ -323,6 +316,33 @@ def _descends(definition: Instruction | None) -> bool:
     return any(part not in ("", ".") for part in re.split(r"[/\\]", str(definition.value)))
 
 
+@dataclass
+class _Module:
+    """The functions of the module being checked, from the analyses the rule requires,
+    each with its flow, built when first needed."""
+
+    ctx: PluginContext
+    graph: CallGraph
+    strings: Mapping[str, str]
+    flows: dict[str, _Flow] = field(default_factory=dict)
+
+    def flow(self, name: str) -> _Flow:
+        found = self.flows.get(name)
+        if found is None:
+            function = self.graph.definitions[name]
+            ssa = self.ctx.get(SSAAnalysis, function)
+            found = self.flows[name] = _Flow(
+                ssa,
+                self.ctx.get(DefUseAnalysis, function),
+                {i.result: i for block in ssa.blocks for i in block.instructions if i.result is not None},
+                self.graph.symbols(name),
+                self.strings,
+                self,
+                name,
+            )
+        return found
+
+
 @dataclass(frozen=True)
 class _Flow:
     """The values of one function and where they are read."""
@@ -332,6 +352,8 @@ class _Flow:
     defs: Mapping[Value, Instruction]
     symbols: Mapping[Value, SymbolId]
     strings: Mapping[str, str]
+    module: _Module
+    name: str
 
     def fresh_root(self, value: Value | None) -> Value | None:
         """The value of the directory just created that ``value`` is, or lies below
