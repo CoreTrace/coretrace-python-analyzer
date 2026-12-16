@@ -78,6 +78,7 @@ from coretrace_python.findings.suppressions import partition
 from coretrace_python.frontend import HIRBuildError, ParseError, build_hir
 from coretrace_python.hir import HIR_SCHEMA_VERSION, nodes
 from coretrace_python.interprocedural import (
+    CallArgumentsAnalysis,
     CallGraph,
     CallGraphAnalysis,
     CallSite,
@@ -214,6 +215,7 @@ ALL_ANALYSES: tuple[AnyAnalysis, ...] = (
     ClearingAnalysis,
     TemplateCallsAnalysis,
     SignaturesAnalysis,
+    CallArgumentsAnalysis,
 )
 
 
