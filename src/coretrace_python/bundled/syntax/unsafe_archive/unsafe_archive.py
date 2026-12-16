@@ -7,14 +7,14 @@ a link member as a plain file, but follows a link the destination already holds:
 member ``link/x`` lands wherever ``link`` points. Its extraction is not reported when
 the destination is a directory the function has just created, ``tempfile.mkdtemp()``
 or a ``tempfile.TemporaryDirectory()`` given plain arguments only, or a new path below
-one, and nothing may have reached that directory before the extraction: no use of it,
-or of a value derived from it, other than building paths with plain values only,
-creating directories and regular files there, reading, writing and closing a file or a
-ZIP archive opened there, and extracting ZIP archives, which create no link. A value is plain when it is of a built-in type, items
-included: an operator, a join, ``mkdtemp`` or ``open``'s ``opener`` hand the path to
-the methods of the other values involved, which may make a link there. Any other
-extraction is reported. ``shutil.unpack_archive`` is reported, since it may unpack a
-tar archive."""
+one, and nothing may have made a link there before the extraction. Such a directory is
+private to its owner, so only the program can: through a use of the directory, or of a
+value derived from it, that ``_Flow.derived`` does not follow. It follows building
+paths with plain values only, the operations of ``_FUNCTIONS`` and ``_METHODS``, which
+make no link, and ZIP extractions, which make no link either. A value is plain when it is of a built-in type, items included: an operator, a
+join, ``mkdtemp`` or an argument an operation hands the path to would otherwise run
+code of the program with the path. Any other extraction is reported.
+``shutil.unpack_archive`` is reported, since it may unpack a tar archive."""
 
 from __future__ import annotations
 
@@ -74,50 +74,78 @@ _SAME_PATH = frozenset({SymbolId("python.os.fspath"), SymbolId("python.builtins.
 # subclass among them receives it in ``__radd__``.
 _BUILDERS = _JOINS | _PATH_CLASSES | _SAME_PATH
 _PURE_ATTRIBUTES = frozenset({"name", "parent", "joinpath"})
-# Methods of a ``zipfile.ZipFile`` that write no member and return no member object:
-# ``namelist`` returns a new list of the names.
-_NAMES_KEPT = frozenset({"namelist", "read", "testzip", "extract", "extractall", "close"})
 
 
 class _Kind(Enum):
     """What a value derived from the directory is."""
 
     PATH = auto()  # the directory, or a path below it
-    FILE = auto()  # a file object open on such a path
-    ARCHIVE = auto()  # a ``zipfile.ZipFile`` open on such a path
-    METHOD = auto()  # a method from ``_METHODS`` or ``_PATH_METHODS``
-    OPEN = auto()  # the ``open`` method of a path
+    FILE = auto()  # a file object open on a path there
+    ARCHIVE = auto()  # a ``zipfile.ZipFile`` open on a path there
 
 
-# Calls that open the path given as their first argument: what they return, and the
-# argument, by keyword then position, they hand that path to: ``open``'s ``opener``.
-_OPENS: Mapping[SymbolId, tuple[_Kind, tuple[str, int] | None]] = {
-    SymbolId("python.builtins.open"): (_Kind.FILE, ("opener", 7)),
-    SymbolId("python.io.open"): (_Kind.FILE, ("opener", 7)),
-    _ZIPFILE: (_Kind.ARCHIVE, None),
+# An argument of a call, by keyword and by position.
+_Argument = tuple[str | None, int | None]
+
+
+@dataclass(frozen=True)
+class _Operation:
+    """What an operation does with a path there, or with a file or an archive opened
+    there, when it makes no link there. ``returns`` is the kind of its result, None for
+    data that names nothing there; ``handed`` are the arguments it hands the path to,
+    which must be plain."""
+
+    returns: _Kind | None = None
+    handed: tuple[_Argument, ...] = ()
+
+
+@dataclass(frozen=True)
+class _Bound:
+    """A method read from a path, a file or an archive, not called yet."""
+
+    operation: _Operation
+
+
+_DATA = _Operation()
+# Functions, with the position of the path among their arguments and what they do.
+_FUNCTIONS: Mapping[SymbolId, tuple[int, _Operation]] = {
+    # ``open`` creates, writes or reads a regular file, and hands the path to ``opener``.
+    **{
+        SymbolId(f"python.{name}"): (0, _Operation(_Kind.FILE, handed=(("opener", 7),)))
+        for name in ("builtins.open", "io.open")
+    },
+    _ZIPFILE: (0, _Operation(_Kind.ARCHIVE)),
+    # They create a directory, or test what is there.
+    **{
+        SymbolId(f"python.{name}"): (0, _DATA)
+        for name in ("os.makedirs", "os.mkdir", "os.path.exists", "os.path.isdir", "os.path.isfile")
+    },
 }
-# Functions that take a path first and create a directory there or test what is there:
-# they make no link, return no path and hand the path to none of their other arguments.
-_PATH_FUNCTIONS = frozenset(
-    SymbolId(f"python.{name}")
-    for name in ("os.makedirs", "os.mkdir", "os.path.exists", "os.path.isdir", "os.path.isfile")
-)
-# Methods of a pathlib path that do the same, or create, write or read a regular file
-# there, and return data; ``open`` returns a file object.
-_PATH_METHODS = frozenset(
-    {"mkdir", "touch", "write_bytes", "write_text", "read_bytes", "read_text", "exists", "is_dir", "is_file"}
-)
-# Methods that read, write or close a file or an archive, or extract the archive,
-# which creates no link: they return data, never their object or a path below it,
-# and hand neither to the code of their arguments.
-_METHODS: Mapping[_Kind, frozenset[str]] = {
-    _Kind.FILE: frozenset(
-        {"read", "readline", "readlines", "write", "writelines", "flush", "seek", "tell", "close"}
+# Methods of a pathlib path that create a directory or a regular file there, write or
+# read one, or test what is there; ``open`` returns a file object.
+_PATH_METHODS: Mapping[str, _Operation] = {
+    **dict.fromkeys(
+        ("mkdir", "touch", "write_bytes", "write_text", "read_bytes", "read_text", "exists", "is_dir", "is_file"),
+        _DATA,
     ),
-    _Kind.ARCHIVE: frozenset(
-        {"namelist", "infolist", "getinfo", "read", "testzip", "extractall", "close"}
-    ),
+    "open": _Operation(_Kind.FILE),
 }
+# Methods of a value of each kind, and what they do. Those of a file read, write or
+# close the regular file ``open`` opened, which is never a directory. Those of an
+# archive read it or extract it, which makes no link.
+# None hands its object or a path there to the code of its arguments.
+_METHODS: Mapping[_Kind, Mapping[str, _Operation]] = {
+    _Kind.PATH: _PATH_METHODS,
+    _Kind.FILE: dict.fromkeys(
+        ("read", "readline", "readlines", "write", "writelines", "flush", "seek", "tell", "close"), _DATA
+    ),
+    _Kind.ARCHIVE: dict.fromkeys(("namelist", "infolist", "getinfo", "read", "testzip", "extractall", "close"), _DATA),
+}
+
+
+# Methods of a ``zipfile.ZipFile`` that write no member and return no member object:
+# ``namelist`` returns a new list of the names.
+_NAMES_KEPT = frozenset({"namelist", "read", "testzip", "extract", "extractall", "close"})
 
 
 class UnsafeArchivePlugin(SymbolCallDetector):
@@ -178,6 +206,19 @@ def _destination(call: Call, position: int) -> Value | None:
 
 def _operands(call: Call) -> tuple[Value, ...]:
     return (*call.arguments, *call.starred, *(value for _, value in call.keywords))
+
+
+def _arguments(call: Call, argument: _Argument) -> tuple[Value, ...]:
+    """The values ``call`` may pass as ``argument``: at its position, by its keyword, or
+    in a ``**mapping``."""
+
+    keyword, position = argument
+    at = call.arguments[position : position + 1] if position is not None else ()
+    return (*at, *(value for name, value in call.keywords if name is None or name == keyword))
+
+
+def _result(call: Call, operation: _Operation) -> tuple[tuple[Value, _Kind | _Bound], ...]:
+    return () if operation.returns is None else ((call.result, operation.returns),)
 
 
 def _specified(build: BuildString, value: Value) -> tuple[Value, ...]:
@@ -265,7 +306,7 @@ class _Flow:
         assert at.block is not None, "a call is an instruction of a block"
         end = Use(at.block, at.index)
         created = self.uses.definition(root)
-        pending = [(root, _Kind.PATH)]
+        pending: list[tuple[Value, _Kind | _Bound]] = [(root, _Kind.PATH)]
         seen = set(pending)
         while pending:
             value, kind = pending.pop()
@@ -284,71 +325,60 @@ class _Flow:
         return False
 
     def derived(
-        self, reader: Instruction | Terminator, value: Value, kind: _Kind
-    ) -> tuple[tuple[Value, _Kind], ...] | None:
+        self, reader: Instruction | Terminator, value: Value, kind: _Kind | _Bound
+    ) -> tuple[tuple[Value, _Kind | _Bound], ...] | None:
         """What ``reader`` derives from ``value``, of kind ``kind``, that may still name
         the directory, each with its kind; None when ``reader`` may reach the directory
-        itself. A path may be built on, opened, extracted into, and given to the
-        functions and methods that create a directory or a regular file there, write or
-        read one, or test what is there; a file or an archive opened there may be
-        entered, closed and have its methods read; those methods may be called."""
+        itself. A path may be built on, extracted into, and handed to the functions of
+        ``_FUNCTIONS``; a path, a file or an archive may have its methods of
+        ``_METHODS`` read, then called; a file or an archive may be entered and exited,
+        since ``__enter__`` returns it."""
 
         if isinstance(reader, Phi):
             return ((reader.result, kind),)
-        if kind in (_Kind.METHOD, _Kind.OPEN):
-            if not isinstance(reader, Call) or reader.callee != value:
-                return None
-            return ((reader.result, _Kind.FILE),) if kind is _Kind.OPEN else ()
-        if kind is not _Kind.PATH:
-            if isinstance(reader, WithEnter):
-                return ((reader.result, kind),)
-            if isinstance(reader, WithExit):
-                return ()
-            if isinstance(reader, GetAttr) and reader.attribute in _METHODS[kind]:
-                return ((reader.result, _Kind.METHOD),)
+        if isinstance(kind, _Bound):
+            if isinstance(reader, Call) and reader.callee == value and self.allows(kind.operation, reader):
+                return _result(reader, kind.operation)
             return None
+        if isinstance(reader, GetAttr):
+            operation = _METHODS[kind].get(reader.attribute)
+            if operation is not None:
+                return ((reader.result, _Bound(operation)),)
+        if kind is _Kind.PATH:
+            return self.from_path(reader, value)
+        if isinstance(reader, WithEnter):
+            return ((reader.result, kind),)
+        if isinstance(reader, WithExit):
+            return ()
+        return None
+
+    def from_path(
+        self, reader: Instruction | Terminator, value: Value
+    ) -> tuple[tuple[Value, _Kind | _Bound], ...] | None:
         built = self.built(reader, value)
         if built is not None:
             return ((built, _Kind.PATH),)
-        if isinstance(reader, GetAttr) and reader.attribute in _PATH_METHODS:
-            return ((reader.result, _Kind.METHOD),)
-        if isinstance(reader, GetAttr) and reader.attribute == "open":
-            return ((reader.result, _Kind.OPEN),)
-        if (
-            isinstance(reader, Call)
-            and not reader.starred
-            and reader.arguments[:1] == (value,)
-            and self.symbols.get(reader.callee) in _PATH_FUNCTIONS
-        ):
-            return ()
-        if not isinstance(reader, Call):
-            return None
-        if self.extracts_zip_into(reader, value):
-            # ``extract`` returns the path it wrote, below the directory.
-            return ((reader.result, _Kind.PATH),)
-        opened = self.opened(reader, value)
-        return None if opened is None else ((reader.result, opened),)
+        if isinstance(reader, Call):
+            if self.extracts_zip_into(reader, value):
+                # ``extract`` returns the path it wrote: below the directory, or itself.
+                return ((reader.result, _Kind.PATH),)
+            symbol = self.symbols.get(reader.callee)
+            entry = None if symbol is None else _FUNCTIONS.get(symbol)
+            if (
+                entry is not None
+                and reader.arguments[entry[0] : entry[0] + 1] == (value,)
+                and self.allows(entry[1], reader)
+            ):
+                return _result(reader, entry[1])
+        return None
 
-    def opened(self, reader: Call, value: Value) -> _Kind | None:
-        """What ``reader`` opens the path ``value`` as, a file or a ZIP archive, when it
-        hands that path to no code of the program."""
+    def allows(self, operation: _Operation, call: Call) -> bool:
+        """Whether ``call`` runs ``operation`` handing the path to no code of the
+        program."""
 
-        if reader.starred or reader.arguments[:1] != (value,):
-            return None
-        symbol = self.symbols.get(reader.callee)
-        opening = None if symbol is None else _OPENS.get(symbol)
-        if opening is None:
-            return None
-        kind, receiver = opening
-        if receiver is not None:
-            keyword, position = receiver
-            handed = (
-                *reader.arguments[position : position + 1],
-                *(v for name, v in reader.keywords if name in (keyword, None)),
-            )
-            if not all(self.plain(v) for v in handed):
-                return None
-        return kind
+        if call.starred:  # after ``*args``, which argument is which is unknown
+            return False
+        return all(self.plain(value) for argument in operation.handed for value in _arguments(call, argument))
 
     def built(self, reader: Instruction | Terminator, value: Value) -> Value | None:
         """The path ``reader`` builds from ``value``, handing it to no code of the
