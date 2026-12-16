@@ -336,6 +336,8 @@ class _Module:
     scopes: ScopeTable
     strings: Mapping[str, str]
     flows: dict[str, _Flow] = field(default_factory=dict)
+    # The parameters whose plainness is being decided, which recursion meets again.
+    deciding: set[tuple[str, int]] = field(default_factory=set)
 
     def flow(self, name: str) -> _Flow:
         found = self.flows.get(name)
@@ -355,19 +357,27 @@ class _Module:
 
     def parameter_plain(self, name: str, index: int) -> bool:
         """Whether every call of the function ``name`` passes a plain value as its
-        parameter ``index``."""
+        parameter ``index``. A parameter already being decided counts as plain:
+        recursion passes on only the values the other calls bring."""
 
+        key = (name, index)
+        if key in self.deciding:
+            return True
         function = self.graph.definitions[name]
         calls = self.calls(function)
         if calls is None or index >= len(function.parameters):
             return False
-        return all(flow.passes_plain(call, function.parameters, index) for flow, call in calls)
+        self.deciding.add(key)
+        try:
+            return all(flow.passes_plain(call, function.parameters, index) for flow, call in calls)
+        finally:
+            self.deciding.discard(key)
 
     def calls(self, function: nodes.Function) -> list[tuple[_Flow, Call]] | None:
         """Every call of ``function``, or None when some call may not be in this module.
         Only a function defined with ``def`` in another function, bound to its name
         there and not decorated, which the IR does not apply, has its calls known, as
-        long as that function does not hand it on and no closure captures its name."""
+        long as neither that function nor a closure that captures its name hands it on."""
 
         if function.decorators:
             return None
@@ -388,24 +398,42 @@ class _Module:
 
     def calls_through(self, holder: str, held: tuple[Value, ...], target: str) -> list[tuple[_Flow, Call]] | None:
         """The calls the function ``holder`` makes through ``held``, values of the
-        function named ``target``; None when it may hand it on, or when a closure it
-        defines captures that name and so may call it. Closures are found by the names
-        they capture, since a closure defined before the function captures its name
-        before the IR gives it a value."""
+        function named ``target``, and those the closures it defines make through that
+        name, followed into their own closures; None when one of them may hand it on.
+        Closures are found by the names they capture, since a closure defined before
+        the function captures its name before the IR gives it a value."""
 
         flow = self.flow(holder)
         found: list[tuple[_Flow, Call]] = []
         for value in held:
-            calls = flow.direct_calls(value)
+            calls = flow.direct_calls(value, target)
             if calls is None:
                 return None
             found += [(flow, call) for call in calls]
         for made in flow.instructions():
-            if isinstance(made, MakeFunction):
-                closure = self.by_span().get(made.location)
-                if closure is None or target in captured_names(self.graph.definitions[closure], self.scopes):
+            if not isinstance(made, MakeFunction):
+                continue
+            closure = self.by_span().get(made.location)
+            if closure is None:
+                return None
+            node = self.graph.definitions[closure]
+            names = captured_names(node, self.scopes)
+            if target in names:
+                parameter = self.flow(closure).function.parameters[len(node.parameters) + names.index(target)]
+                inner = self.calls_through(closure, (parameter,), target)
+                if inner is None:
                     return None
+                found += inner
         return found
+
+    def captures_as(self, made: MakeFunction, value: Value, target: str) -> bool:
+        """Whether every capture of ``value`` by the closure ``made`` is under ``target``."""
+
+        closure = self.by_span().get(made.location)
+        if closure is None:
+            return False
+        names = captured_names(self.graph.definitions[closure], self.scopes)
+        return all(names[k] == target for k, captured in enumerate(made.captured) if captured == value)
 
     def by_scope(self) -> Mapping[ScopeId, str]:
         return {self.scopes.scope_for(f).id: name for name, f in self.graph.definitions.items()}
@@ -611,10 +639,10 @@ class _Flow:
     def instructions(self) -> tuple[Instruction, ...]:
         return tuple(i for block in self.function.blocks for i in block.instructions)
 
-    def direct_calls(self, value: Value) -> list[Call] | None:
+    def direct_calls(self, value: Value, target: str) -> list[Call] | None:
         """The calls of ``value``, a function, through phis; None when the function reads
-        it otherwise, as an argument, a return, a store or a closure's capture, which
-        may hand it on."""
+        it otherwise, as an argument, a return or a store, which may hand it on. A
+        closure may capture it under the name ``target``, as its calls are followed."""
 
         calls: list[Call] = []
         pending, seen = [value], {value}
@@ -627,7 +655,7 @@ class _Flow:
                         pending.append(reader.result)
                 elif isinstance(reader, Call) and reader.callee == current and current not in _operands(reader):
                     calls.append(reader)
-                else:
+                elif not (isinstance(reader, MakeFunction) and self.module.captures_as(reader, current, target)):
                     return None
         return calls
 
