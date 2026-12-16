@@ -753,3 +753,16 @@ def test_a_path_joined_to_a_module_level_string_bound_once_is_not_reported() -> 
     )
 
     assert lines(text) == []
+
+
+def test_cpython_lets_a_closure_call_the_function_its_name_holds_when_called() -> None:
+    def outer() -> str:
+        def early() -> str:
+            return unpack("project")
+
+        def unpack(part: str) -> str:
+            return part
+
+        return early()
+
+    assert outer() == "project"
