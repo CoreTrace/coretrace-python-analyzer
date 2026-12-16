@@ -893,3 +893,34 @@ def test_a_nested_function_a_closure_or_itself_may_hand_any_value_is_reported() 
     )
 
     assert lines(text) == [6, 14, 25, 32, 44]
+
+
+def test_a_nested_function_whose_direct_calls_pass_plain_values_is_not_reported() -> None:
+    text = (
+        "import os, tempfile, zipfile\n"
+        "NAME = 'project'\n"
+        "def single_call(path):\n"
+        "    def unpack(part):\n"
+        "        destination = tempfile.mkdtemp()\n"
+        "        os.path.join(destination, part)\n"
+        "        zipfile.ZipFile(path).extractall(destination)\n"
+        "    unpack('project')\n"
+        "def several_calls(path):\n"
+        "    def unpack(part):\n"
+        "        destination = tempfile.mkdtemp()\n"
+        "        os.path.join(destination, part)\n"
+        "        zipfile.ZipFile(path).extractall(destination)\n"
+        "    unpack('project')\n"
+        "    unpack('other' + '-dir')\n"
+        "    unpack(NAME)\n"
+        "def through_two_levels(path):\n"
+        "    def prepare(name):\n"
+        "        def unpack(part):\n"
+        "            destination = tempfile.mkdtemp()\n"
+        "            os.path.join(destination, part)\n"
+        "            zipfile.ZipFile(path).extractall(destination)\n"
+        "        unpack(name + '-x')\n"
+        "    prepare('project')\n"
+    )
+
+    assert lines(text) == []
