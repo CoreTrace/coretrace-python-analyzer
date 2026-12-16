@@ -799,3 +799,44 @@ def test_a_nested_function_some_call_may_hand_any_value_is_reported() -> None:
     )
 
     assert lines(text) == [6, 12, 19, 25]
+
+
+def test_a_nested_function_that_may_be_called_elsewhere_is_reported() -> None:
+    text = (
+        "import os, tempfile, zipfile\n"
+        "def returned(path):\n"
+        "    def unpack(part):\n"
+        "        destination = tempfile.mkdtemp()\n"
+        "        os.path.join(destination, part)\n"
+        "        zipfile.ZipFile(path).extractall(destination)\n"
+        "    unpack('project')\n"
+        "    return unpack\n"
+        "def stored(path, registry):\n"
+        "    def unpack(part):\n"
+        "        destination = tempfile.mkdtemp()\n"
+        "        os.path.join(destination, part)\n"
+        "        zipfile.ZipFile(path).extractall(destination)\n"
+        "    registry.append(unpack)\n"
+        "def handed_over(path, run):\n"
+        "    def unpack(part):\n"
+        "        destination = tempfile.mkdtemp()\n"
+        "        os.path.join(destination, part)\n"
+        "        zipfile.ZipFile(path).extractall(destination)\n"
+        "    run(unpack)\n"
+        "def decorated(path, register):\n"
+        "    @register\n"
+        "    def unpack(part):\n"
+        "        destination = tempfile.mkdtemp()\n"
+        "        os.path.join(destination, part)\n"
+        "        zipfile.ZipFile(path).extractall(destination)\n"
+        "    unpack('project')\n"
+        "def made_global(path):\n"
+        "    global unpack\n"
+        "    def unpack(part):\n"
+        "        destination = tempfile.mkdtemp()\n"
+        "        os.path.join(destination, part)\n"
+        "        zipfile.ZipFile(path).extractall(destination)\n"
+        "    unpack('project')\n"
+    )
+
+    assert lines(text) == [6, 13, 19, 26, 33]
