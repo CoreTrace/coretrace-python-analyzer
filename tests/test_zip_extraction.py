@@ -924,3 +924,30 @@ def test_a_nested_function_whose_direct_calls_pass_plain_values_is_not_reported(
     )
 
     assert lines(text) == []
+
+
+def test_keywords_and_defaults_passed_to_a_nested_function_are_not_reported() -> None:
+    text = (
+        "import os, tempfile, zipfile\n"
+        "def keywords(path):\n"
+        "    def unpack(part, suffix=''):\n"
+        "        destination = tempfile.mkdtemp()\n"
+        "        os.path.join(destination, part, suffix)\n"
+        "        zipfile.ZipFile(path).extractall(destination)\n"
+        "    unpack(part='project')\n"
+        "    unpack('project', suffix='-1')\n"
+        "def defaults(path):\n"
+        "    def unpack(part='project'):\n"
+        "        destination = tempfile.mkdtemp()\n"
+        "        os.path.join(destination, part)\n"
+        "        zipfile.ZipFile(path).extractall(destination)\n"
+        "    unpack()\n"
+        "def keyword_only(path):\n"
+        "    def unpack(*, part):\n"
+        "        destination = tempfile.mkdtemp()\n"
+        "        os.path.join(destination, part)\n"
+        "        zipfile.ZipFile(path).extractall(destination)\n"
+        "    unpack(part='project')\n"
+    )
+
+    assert lines(text) == []
