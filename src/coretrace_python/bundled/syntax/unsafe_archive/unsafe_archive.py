@@ -102,11 +102,13 @@ class _Operation:
     there, when it makes no link there and keeps the directory private. ``returns`` is
     the kind of its result, None for data that names nothing there; ``handed`` are the
     arguments it hands the path to, which must be plain; ``mode`` is the permissions
-    it sets, which must keep the directory itself private."""
+    it sets, which must keep the directory itself private; ``follows`` is the keyword
+    that, false, makes it copy a link as a link."""
 
     returns: _Kind | None = None
     handed: tuple[_Argument, ...] = ()
     mode: _Argument | None = None
+    follows: str | None = None
 
 
 @dataclass(frozen=True)
@@ -133,6 +135,9 @@ _FUNCTIONS: Mapping[SymbolId, tuple[int, _Operation]] = {
     },
     # It sets the given permissions.
     SymbolId("python.os.chmod"): (0, _Operation(mode=("mode", 1))),
+    # It copies the content of ``src`` and its permissions to a regular file at the path,
+    # or below it when it is a directory, appending ``os.path.basename(src)`` to it.
+    SymbolId("python.shutil.copy"): (1, _Operation(handed=(("src", 0),), follows="follow_symlinks")),
 }
 # Methods of a pathlib path that create a directory or a regular file there, write or
 # read one, or test what is there; ``open`` returns a file object.
@@ -455,6 +460,10 @@ class _Flow:
         if call.starred:  # after ``*args``, which argument is which is unknown
             return False
         if not all(self.plain(value) for argument in operation.handed for value in _arguments(call, argument)):
+            return False
+        if operation.follows is not None and not all(
+            self.constant(value) is True for value in _arguments(call, (operation.follows, None))
+        ):
             return False
         if operation.mode is None or kind is _Kind.BELOW:
             return True
