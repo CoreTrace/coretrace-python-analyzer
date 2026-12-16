@@ -766,3 +766,36 @@ def test_cpython_lets_a_closure_call_the_function_its_name_holds_when_called() -
         return early()
 
     assert outer() == "project"
+
+
+def test_a_nested_function_some_call_may_hand_any_value_is_reported() -> None:
+    text = (
+        "import os, tempfile, zipfile\n"
+        "def any_name(path, name):\n"
+        "    def unpack(part):\n"
+        "        destination = tempfile.mkdtemp()\n"
+        "        os.path.join(destination, part)\n"
+        "        zipfile.ZipFile(path).extractall(destination)\n"
+        "    unpack(name)\n"
+        "def one_of_two_calls(path, name):\n"
+        "    def unpack(part):\n"
+        "        destination = tempfile.mkdtemp()\n"
+        "        os.path.join(destination, part)\n"
+        "        zipfile.ZipFile(path).extractall(destination)\n"
+        "    unpack('project')\n"
+        "    unpack(name)\n"
+        "def unpacked_positions(path, names):\n"
+        "    def unpack(part):\n"
+        "        destination = tempfile.mkdtemp()\n"
+        "        os.path.join(destination, part)\n"
+        "        zipfile.ZipFile(path).extractall(destination)\n"
+        "    unpack(*names)\n"
+        "def unpacked_keywords(path, options):\n"
+        "    def unpack(part):\n"
+        "        destination = tempfile.mkdtemp()\n"
+        "        os.path.join(destination, part)\n"
+        "        zipfile.ZipFile(path).extractall(destination)\n"
+        "    unpack(**options)\n"
+    )
+
+    assert lines(text) == [6, 12, 19, 25]
