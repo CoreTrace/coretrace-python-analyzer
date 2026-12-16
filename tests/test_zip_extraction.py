@@ -840,3 +840,56 @@ def test_a_nested_function_that_may_be_called_elsewhere_is_reported() -> None:
     )
 
     assert lines(text) == [6, 13, 19, 26, 33]
+
+
+def test_a_nested_function_a_closure_or_itself_may_hand_any_value_is_reported() -> None:
+    text = (
+        "import os, tempfile, zipfile\n"
+        "def recursion(path, other):\n"
+        "    def walk(part, depth):\n"
+        "        destination = tempfile.mkdtemp()\n"
+        "        os.path.join(destination, part)\n"
+        "        zipfile.ZipFile(path).extractall(destination)\n"
+        "        if depth:\n"
+        "            walk(other, depth - 1)\n"
+        "    walk('project', 2)\n"
+        "def closure_defined_after(path, name):\n"
+        "    def unpack(part):\n"
+        "        destination = tempfile.mkdtemp()\n"
+        "        os.path.join(destination, part)\n"
+        "        zipfile.ZipFile(path).extractall(destination)\n"
+        "    def later():\n"
+        "        unpack(name)\n"
+        "    unpack('project')\n"
+        "    later()\n"
+        "def closure_defined_before(path, name):\n"
+        "    def early():\n"
+        "        unpack(name)\n"
+        "    def unpack(part):\n"
+        "        destination = tempfile.mkdtemp()\n"
+        "        os.path.join(destination, part)\n"
+        "        zipfile.ZipFile(path).extractall(destination)\n"
+        "    unpack('project')\n"
+        "    early()\n"
+        "def closure_in_a_closure(path, name):\n"
+        "    def unpack(part):\n"
+        "        destination = tempfile.mkdtemp()\n"
+        "        os.path.join(destination, part)\n"
+        "        zipfile.ZipFile(path).extractall(destination)\n"
+        "    def middle():\n"
+        "        def inner():\n"
+        "            unpack(name)\n"
+        "        inner()\n"
+        "    middle()\n"
+        "def mutual_recursion(path, other):\n"
+        "    def first(part):\n"
+        "        second(other)\n"
+        "    def second(part):\n"
+        "        destination = tempfile.mkdtemp()\n"
+        "        os.path.join(destination, part)\n"
+        "        zipfile.ZipFile(path).extractall(destination)\n"
+        "        first(part)\n"
+        "    first('project')\n"
+    )
+
+    assert lines(text) == [6, 14, 25, 32, 44]
