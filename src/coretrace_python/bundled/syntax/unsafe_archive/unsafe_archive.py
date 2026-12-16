@@ -633,14 +633,20 @@ class _Flow:
 
     def passes_plain(self, call: Call, parameters: tuple[nodes.Parameter, ...], index: int) -> bool:
         """Whether ``call`` passes a plain value as the parameter ``index`` of
-        ``parameters``, by position. Unpacked arguments may hold anything."""
+        ``parameters``: by position, by keyword, or as its default when it is a
+        constant. Unpacked arguments may hold anything."""
 
         parameter = parameters[index]
-        if call.starred or any(name in (None, parameter.name) for name, _ in call.keywords):
+        if call.starred or any(name is None for name, _ in call.keywords):
             return False
-        if parameter.kind != "positional" or index >= len(call.arguments):
+        if parameter.kind in ("var_positional", "var_keyword"):
             return False
-        return self.plain(call.arguments[index])
+        passed = [value for name, value in call.keywords if name == parameter.name]
+        if parameter.kind == "positional" and index < len(call.arguments):
+            passed.append(call.arguments[index])
+        if passed:
+            return all(self.plain(value) for value in passed)
+        return isinstance(parameter.default, nodes.Constant)
 
     def constant(self, value: Value) -> object:
         """The value of the constant ``value`` is, or ``self`` when it is none."""
