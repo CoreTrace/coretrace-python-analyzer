@@ -56,6 +56,12 @@
   it the destination. `shutil.copy(..., follow_symlinks=False)`, which copies a link as a
   link, and a mode granting the group or others anything on the directory itself keep
   the extraction reported.
+- `unsafe-archive-extraction` counts a parameter of a function defined with `def` inside
+  another function as a value of a built-in type when every call of it passes one, by
+  position, by keyword or as a constant default: the calls of its enclosing function and
+  of the closures that capture its name, recursion included. A module-level function, or
+  one that is decorated, handed on or captured under another name, may be called from
+  elsewhere, so its parameters stay of unknown type.
 
 ## 0.25.0 (2026-11-01)
 
