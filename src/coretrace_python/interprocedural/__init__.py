@@ -21,6 +21,7 @@ from coretrace_python.interprocedural.modulegraph import (
     discover_files,
     discover_sources,
     import_names,
+    module_symbol,
     name_modules,
     project_symbol,
 )
@@ -95,6 +96,7 @@ __all__ = [
     "discover_files",
     "discover_sources",
     "import_names",
+    "module_symbol",
     "name_modules",
     "project_symbol",
     "starting_summaries",

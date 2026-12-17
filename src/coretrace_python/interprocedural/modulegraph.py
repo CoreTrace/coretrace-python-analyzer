@@ -128,16 +128,21 @@ def import_names(source: SourceFile) -> tuple[tuple[str, Path | None], ...]:
     return tuple((n.name, n.root) for n in source.import_names) or ((source.module_name, None),)
 
 
-def project_symbol(module_name: str, qualified_name: str) -> SymbolId:
-    """The canonical symbol of a project function. A module whose name is not an
-    identifier cannot be imported by that name, but its functions still need stable
-    symbols: invalid characters become underscores."""
+def module_symbol(module_name: str) -> SymbolId:
+    """The canonical symbol of a project module, which the symbols of its functions
+    extend. A module whose name is not an identifier cannot be imported by that name,
+    but it still needs a stable symbol: invalid characters become underscores."""
 
-    module = ".".join(_component(part) for part in module_name.split("."))
+    return SymbolId("python." + ".".join(_component(part) for part in module_name.split(".")))
+
+
+def project_symbol(module_name: str, qualified_name: str) -> SymbolId:
+    """The canonical symbol of a project function, below its module's (``module_symbol``)."""
+
     # A synthetic body function is ``<module>`` or ``Cls.<body>``: valid as a name, not
     # as a symbol component. Nothing calls a body, so its symbol only needs to be one.
     qualified = ".".join(_component(part) for part in qualified_name.split("."))
-    return SymbolId(f"python.{module}.{qualified}")
+    return SymbolId(f"{module_symbol(module_name).canonical_name}.{qualified}")
 
 
 def _component(part: str) -> str:
