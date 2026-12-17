@@ -95,7 +95,12 @@ a value is read, with what reads it, from the function's SSA and its `DefUseAnal
 leaves out `hashlib.sha1().digest_size`, which hashes nothing. `may_reach(function, start, end,
 avoiding)` tells whether one point may run after another, loops and exception edges included, unless
 a redefinition runs in between: `unsafe-archive-extraction` checks with it that nothing reached a
-fresh directory before a ZIP archive is extracted into it.
+fresh directory before a ZIP archive is extracted into it. `unless(ctx, function, call, symbol)`,
+asked only of the calls the detector reports, names the parameters of `function` the call is safe
+on, should every call of `function` pass each of them a constant: the finding carries them as
+`ConstantParameter`s (see [Findings](#findings)), and the engine withdraws it once the project
+establishes them all. None by default; `unsafe-archive-extraction` names the parameters of a
+module-level function that it joins to a fresh directory.
 
 ### A detector of taint flows: `TaintDetector`
 
@@ -307,6 +312,14 @@ their `names`, the filters of Django's own libraries they apply as `calls` (each
 applies it; a filter a project tag library the template loads replaces is no call),
 and where they name a template the analyzer cannot read, or load a library it cannot
 read while applying a filter of that library's name (`unread`).
+`ctx.parameter_facts` gives what every call of each project function passes to its
+parameters, in the world the run was declared in (`parameter_facts.world`, an
+`AnalysisWorld` of `coretrace_python.interprocedural`): `fact(span, index)`, for the
+function defined at `span` (`ctx.functions(module)` gives it), is a `ParameterFact`
+whose `values` are the constants every call passes as Python writes them (`None` when
+one is too long to record), or `None` unless every call of the function is known and
+passes a constant; `reason(span)` says why its calls are not all known: open world,
+method, decorated, handed on, never called, entry point...
 The shipped `vulnerable-dependency`, `reachable-vulnerability` and `dependency-policy`
 plugins are of this kind.
 
@@ -373,6 +386,14 @@ A finding may also point at other places it involves, each a `RelatedLocation` (
 short message) in its `related` tuple, as a taint flow reaching its sink inside a project
 function points at that sink. The SARIF report lists them as `relatedLocations` and links to
 them from the message.
+
+A rule that judges code safe only if some parameters only ever receive constants reports the
+finding `unless` those parameters do: a tuple of `ConstantParameter(function, index)`, each the
+span of a function's definition and the index of a parameter in it. Once every module is
+analysed, the engine withdraws the finding if the parameter facts of the project establish them
+all, which they can only in a closed world for a module-level function (`--analysis-world
+closed`). A withdrawn finding is not reported, suppressed nor baselined; reports and baselines
+never show the conditions of a finding that stays.
 
 ## Testing a plugin
 
