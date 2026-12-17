@@ -65,6 +65,19 @@
   one that is decorated, handed on or captured under another name, may be called from
   elsewhere, so its parameters stay of unknown type.
 
+### Analysis
+
+- The analyzer establishes, for each parameter of a project, the constants every call
+  passes, through keywords, defaults, callers' own parameters and recursion, once every
+  module is analysed. `--analysis-world` (`analyze_project(world=...)`) says who may call
+  the project's functions: `open`, the default, any code, so only the functions nested in
+  another and called there directly have their calls known; `closed`, the project's own
+  code and the entry points the analyzer finds (framework handlers, console scripts and
+  entry points `pyproject.toml` and `setup.cfg` declare, functions named in strings).
+  Methods, lambdas, decorated, redefined and never called functions, functions handed on,
+  modules handed on, star-imported or reading their own namespace, dynamic code and files
+  that cannot be analysed leave the calls unknown, and nothing is established for them.
+
 ## 0.25.0 (2026-11-01)
 
 ### Compatibility and migration
