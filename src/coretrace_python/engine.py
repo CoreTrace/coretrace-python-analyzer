@@ -475,7 +475,7 @@ def analyze_project(
     findings: list[Finding] = []
     dependencies = resolve_dependencies(root, sources)
     for error in dependencies.errors:
-        findings.append(_note("syntax-error", error, sources.add_source(error.split(":")[0], ""), 1))
+        findings.append(_note("syntax-error", error, _registered(sources, error.split(":")[0]), 1))
     advisory_paths = _advisory_paths(root, advisory_files)
     file_advisories: list[tuple[Path, tuple[Advisory, ...]]] = []
     for path in advisory_paths:
@@ -1244,6 +1244,16 @@ def _check_module(
             supported.append(function)
     findings = run_plugins(manager, plugins, tuple(supported), root)
     return (*findings, *notes), tuple(supported)
+
+
+def _registered(sources: SourceManager, path: str) -> SourceFile:
+    """The source ``path`` names: the one already read, as a dependency file that did not
+    parse is, else an empty one to place a note on."""
+
+    try:
+        return sources.get(SourceId(path))
+    except KeyError:
+        return sources.add_source(path, "")
 
 
 def _note(rule_id: str, message: str, source: SourceFile, line: int) -> Finding:
