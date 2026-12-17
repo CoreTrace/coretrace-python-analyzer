@@ -199,7 +199,7 @@ def _named(text: str) -> SymbolId | None:
     module, attribute = match.group("module"), match.group("attribute")
     if attribute is None and "." not in module:
         return None
-    return SymbolId(f"python.{module}" if attribute is None else f"python.{module}.{attribute}")
+    return SymbolId.from_python_path(module if attribute is None else f"{module}.{attribute}")
 
 
 @dataclass(frozen=True)
@@ -292,7 +292,7 @@ class _References:
         module = name.value
         if self.table.resolve_expression(scope, call.callee) != _IMPORT_MODULE:
             module = module.partition(".")[0]
-        self.escaping_symbols.add(SymbolId(f"python.{module}"))
+        self.escaping_symbols.add(SymbolId.from_python_path(module))
 
     def parameters(self, parameters: tuple[nodes.Parameter, ...], scope: ScopeId) -> None:
         # Defaults and annotations are evaluated where the function is defined.
@@ -541,7 +541,10 @@ class _Project:
                 node = defined.get(function.span)
                 if node is not None and not is_body_function(node):
                     self.functions[(module, function.name)] = _Function(module, node)
-                    self.by_name.setdefault(function.name.rpartition(".")[2], []).append((module, function.name))
+                    # Keyed as the last component of a symbol naming it, which is what a
+                    # reference that resolves to nothing gives.
+                    last = project_symbol(module, function.name).canonical_name.rpartition(".")[2]
+                    self.by_name.setdefault(last, []).append((module, function.name))
         self.symbols: dict[SymbolId, set[_Key]] = {}
         self.module_symbols: dict[SymbolId, set[str]] = {}
         for module in sorted(modules):
@@ -557,7 +560,8 @@ class _Project:
             calls = modules[module]
             for local, symbol in sorted(calls.imports.bindings(calls.scopes.module_scope.id).items()):
                 for name in calls.names:
-                    self.aliases.setdefault(f"{module_symbol(name).canonical_name}.{local}", symbol.canonical_name)
+                    bound = module_symbol(name).attribute(local).canonical_name
+                    self.aliases.setdefault(bound, symbol.canonical_name)
 
     def spellings(self, symbol: SymbolId) -> list[SymbolId]:
         """``symbol``, then what it names once each prefix a module-level import binds is
