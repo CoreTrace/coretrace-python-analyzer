@@ -1177,6 +1177,7 @@ def _analyse_module(
         tuple(site for function in graph.functions for site in graph.sites(function)),
         (*findings, *correlated),
         tuple(read for function in graph.functions for read in graph.reads(function)),
+        manager.get(CallArgumentsAnalysis),
     )
 
 

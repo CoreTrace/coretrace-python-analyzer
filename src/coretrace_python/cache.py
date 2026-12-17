@@ -5,7 +5,9 @@ source text and identity, the engine, schema and plugin API versions, the plugin
 their code, the security models, the advisories, the dependency graph, and the keys of
 the project modules it imports transitively. A module whose key is unchanged on a later
 run is served from the cache: its summaries seed the project index, its call sites and
-symbol reads serve the project plugins and its findings are reported as they were.
+symbol reads serve the project plugins, what its calls pass and the functions it hands
+on serve the parameter facts of the project, and its findings are reported as they were,
+with the conditions that may withdraw them.
 Entries are JSON, so a tampered or foreign file can never execute anything; an
 unreadable entry is a miss.
 """
@@ -16,16 +18,24 @@ import hashlib
 import json
 import os
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
-from coretrace_python.findings import Confidence, Finding, RelatedLocation, Severity
+from coretrace_python.findings import (
+    Confidence,
+    ConstantParameter,
+    Finding,
+    RelatedLocation,
+    Severity,
+)
 from coretrace_python.interprocedural import (
     Arguments,
+    CallArguments,
     CallSite,
     Cleared,
+    ConstantArgument,
     ExternalCall,
     ExternalSymbol,
     FunctionSummary,
@@ -34,9 +44,13 @@ from coretrace_python.interprocedural import (
     ModuleGraph,
     Mutation,
     NonlocalWrite,
+    ParameterArgument,
+    Passed,
+    PassedArguments,
     PriorCall,
     SymbolRead,
     Target,
+    UnknownArgument,
     UnknownTarget,
 )
 from coretrace_python.semantic.symbols import SymbolId
@@ -45,8 +59,9 @@ from coretrace_python.source import FileLocation, Location, SourceId, SourceSpan
 # Cached summaries from earlier versions preserve unstable external-call
 # insertion order. They must be recomputed with canonical ordering (#261).
 # Findings carry their related locations from format 18 on (#271). A module's key holds
-# the names it is imported by from format 19 on (#264).
-CACHE_FORMAT = 19
+# the names it is imported by from format 19 on (#264). A module keeps what its calls pass
+# and the functions it hands on, and findings their conditions, from format 20 on.
+CACHE_FORMAT = 20
 
 
 @dataclass(frozen=True)
@@ -58,6 +73,7 @@ class CachedModule:
     sites: tuple[CallSite, ...]
     findings: tuple[Finding, ...]
     reads: tuple[SymbolRead, ...] = ()
+    arguments: CallArguments = field(default_factory=CallArguments)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "summaries", MappingProxyType(dict(self.summaries)))
@@ -143,6 +159,7 @@ def encode(module: CachedModule) -> dict[str, Any]:
         "sites": [_encode_site(site) for site in module.sites],
         "findings": [_encode_finding(finding) for finding in module.findings],
         "reads": [[r.function, _encode_span(r.location), str(r.symbol)] for r in module.reads],
+        "arguments": _encode_call_arguments(module.arguments),
     }
 
 
@@ -155,6 +172,7 @@ def decode(data: Mapping[str, Any]) -> CachedModule:
         tuple(_decode_site(site) for site in data["sites"]),
         tuple(_decode_finding(finding) for finding in data["findings"]),
         tuple(_decode_read(read) for read in data["reads"]),
+        _decode_call_arguments(data["arguments"]),
     )
 
 
@@ -232,6 +250,7 @@ def _encode_finding(finding: Finding) -> dict[str, Any]:
         "function": finding.function,
         "metadata": dict(finding.metadata),
         "related": [[_encode_span(r.span), r.message] for r in finding.related],
+        "unless": [[_encode_span(c.function), c.index] for c in finding.unless],
     }
 
 
@@ -246,6 +265,7 @@ def _decode_finding(data: Mapping[str, Any]) -> Finding:
         None if function is None else _string(function),
         {_string(k): _string(v) for k, v in data["metadata"].items()},
         tuple(RelatedLocation(_decode_span(span), _string(message)) for span, message in data["related"]),
+        tuple(ConstantParameter(_decode_span(span), _integer(index)) for span, index in data["unless"]),
     )
 
 
@@ -424,4 +444,65 @@ def _decode_arguments(data: Mapping[str, Any]) -> Arguments:
         tuple((_string(name), denoted(value)) for name, value in data["keywords"]),
         unpacked,
         keyword_unpacked,
+    )
+
+
+def _encode_passed(passed: Passed) -> Any:
+    """``None`` for an unknown value, the index of a parameter, or a constant as a list
+    holding its text, so a parameter and a constant never read alike."""
+
+    if isinstance(passed, ParameterArgument):
+        return passed.index
+    if isinstance(passed, ConstantArgument):
+        return [passed.text]
+    return None
+
+
+def _decode_passed(data: Any) -> Passed:
+    if data is None:
+        return UnknownArgument()
+    if isinstance(data, list):
+        (text,) = data
+        return ConstantArgument(None if text is None else _string(text))
+    return ParameterArgument(_integer(data))
+
+
+def _encode_call_arguments(arguments: CallArguments) -> dict[str, Any]:
+    return {
+        "calls": [
+            [
+                call.caller,
+                _encode_span(call.location),
+                [_encode_passed(p) for p in call.positional],
+                [[name, _encode_passed(p)] for name, p in call.keywords],
+            ]
+            for call in arguments.calls
+        ],
+        "escaping": sorted(arguments.escaping),
+        "escaping_symbols": sorted(str(s) for s in arguments.escaping_symbols),
+        "inspected_symbols": sorted(str(s) for s in arguments.inspected_symbols),
+        "reflective": arguments.reflective,
+        "dynamic": arguments.dynamic,
+    }
+
+
+def _decode_call_arguments(data: Mapping[str, Any]) -> CallArguments:
+    reflective, dynamic = data["reflective"], data["dynamic"]
+    if not isinstance(reflective, bool) or not isinstance(dynamic, bool):
+        raise TypeError(f"expected booleans, got {reflective!r} and {dynamic!r}")
+    return CallArguments(
+        tuple(
+            PassedArguments(
+                _string(caller),
+                _decode_span(location),
+                tuple(_decode_passed(p) for p in positional),
+                tuple((_string(name), _decode_passed(p)) for name, p in keywords),
+            )
+            for caller, location, positional, keywords in data["calls"]
+        ),
+        frozenset(_string(name) for name in data["escaping"]),
+        frozenset(SymbolId(_string(s)) for s in data["escaping_symbols"]),
+        frozenset(SymbolId(_string(s)) for s in data["inspected_symbols"]),
+        reflective,
+        dynamic,
     )
