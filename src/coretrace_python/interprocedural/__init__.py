@@ -26,13 +26,18 @@ from coretrace_python.interprocedural.modulegraph import (
     project_symbol,
 )
 from coretrace_python.interprocedural.parameters import (
+    AnalysisWorld,
     CallArguments,
     CallArgumentsAnalysis,
     ConstantArgument,
+    ModuleCalls,
     ParameterArgument,
+    ParameterFact,
+    ParameterFacts,
     Passed,
     PassedArguments,
     UnknownArgument,
+    parameter_facts,
 )
 from coretrace_python.interprocedural.summaries import (
     FILTER_ARGUMENTS,
@@ -56,6 +61,7 @@ from coretrace_python.interprocedural.summaries import (
 
 __all__ = [
     "FILTER_ARGUMENTS",
+    "AnalysisWorld",
     "Arguments",
     "CallArguments",
     "CallArgumentsAnalysis",
@@ -70,11 +76,14 @@ __all__ = [
     "ExternalSymbol",
     "FunctionSummary",
     "KnownFunction",
+    "ModuleCalls",
     "ModuleFunction",
     "ModuleGraph",
     "Mutation",
     "NonlocalWrite",
     "ParameterArgument",
+    "ParameterFact",
+    "ParameterFacts",
     "Passed",
     "PassedArguments",
     "PriorCall",
@@ -98,6 +107,7 @@ __all__ = [
     "import_names",
     "module_symbol",
     "name_modules",
+    "parameter_facts",
     "project_symbol",
     "starting_summaries",
 ]
