@@ -13,6 +13,16 @@
   exception edges included, unless a redefinition runs in between.
 - IR, additive: `BuildString.spec_of`, and `FormattedString.spec_of` in the HIR, give for
   each part of an f-string the index of the part whose format specification holds it.
+- Plugin API, additive: a `Finding` may carry `unless`, the `ConstantParameter`s (the span
+  of a function's definition and the index of one of its parameters) that withdraw it
+  once the project establishes that every call passes each of them a constant;
+  `SymbolCallDetector.unless(ctx, function, call, symbol)` names them for a reported
+  call, and `ProjectContext.parameter_facts` gives the facts of the run. Reports and
+  baselines leave the conditions out; `ProjectAnalysis.withdrawn` lists the findings
+  withdrawn.
+- Cache format 20: a module's entry keeps what its calls pass and the functions it hands
+  on, and its findings their conditions. Entries of earlier formats are refused, so every
+  module is analysed once more.
 
 ### Secrets
 
