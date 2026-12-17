@@ -123,7 +123,8 @@ def located(findings: tuple[Finding, ...]) -> list[tuple[str, int]]:
 
 
 def test_an_extraction_reached_otherwise_stays_whatever_the_callers(tmp_path: Path) -> None:
-    """``0o755`` lets other users into the fresh directory, where they may make a link:
+    """``0o755`` lets other users search the fresh directory and reach the directories
+    the extraction creates below it, which the process umask may leave writable by them:
     the extraction stays reported whatever its parameters hold, and names none."""
 
     analysis = engine.analyze_project(
