@@ -18,6 +18,7 @@ from pathlib import Path
 import pytest
 
 from coretrace_python import engine
+from coretrace_python.findings import Finding
 from coretrace_python.interprocedural import AnalysisWorld
 
 RULE = "unsafe-archive-extraction"
@@ -109,11 +110,26 @@ def test_a_closed_world_keeps_an_extraction_some_caller_may_reach(tmp_path: Path
     assert extractions(analysis) == [("helpers.py", 7)], reason
 
 
+def with_mode(mode: str) -> dict[str, str]:
+    """The reproduction, ``helpers.unpack`` changing the permissions of its fresh
+    directory to ``mode`` before the extraction."""
+
+    line = f"    os.chmod(destination, {mode})\n    zipfile.ZipFile(path)"
+    return {**POINT3, "app/helpers.py": HELPERS.replace("    zipfile.ZipFile(path)", line)}
+
+
+def located(findings: tuple[Finding, ...]) -> list[tuple[str, int]]:
+    return sorted((Path(str(f.span.source_id)).name, f.span.start_line) for f in findings)
+
+
 def test_an_extraction_reached_otherwise_stays_whatever_the_callers(tmp_path: Path) -> None:
-    helpers = HELPERS.replace("    zipfile.ZipFile(path)", "    os.chmod(destination, name)\n    zipfile.ZipFile(path)")
+    """``0o755`` lets other users into the fresh directory, where they may make a link:
+    the extraction stays reported whatever its parameters hold, and names none."""
+
     analysis = engine.analyze_project(
-        project(tmp_path, {**POINT3, "app/helpers.py": helpers}), [engine.BUNDLED_PLUGINS], world=AnalysisWorld.CLOSED
+        project(tmp_path, with_mode("0o755")), [engine.BUNDLED_PLUGINS], world=AnalysisWorld.CLOSED
     )
 
-    assert ("helpers.py", 8) in extractions(analysis)
-    assert [f.unless for f in analysis.findings if Path(str(f.span.source_id)).name == "helpers.py"] == [()]
+    assert extractions(analysis) == [("helpers.py", 8)]
+    assert located(analysis.withdrawn) == [("one_module.py", 7)]
+    assert [f.unless for f in analysis.findings if f.rule_id == RULE] == [()]
