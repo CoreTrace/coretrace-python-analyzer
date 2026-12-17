@@ -703,7 +703,7 @@ def analyze_project(
         entry_symbols,
     )
     context = ProjectContext(
-        graph, dependencies, advisories, analysable, call_graphs, policy, root, functions, templates
+        graph, dependencies, advisories, analysable, call_graphs, policy, root, functions, templates, facts
     )
     for plugin in all_plugins:
         if isinstance(plugin, ProjectPlugin):

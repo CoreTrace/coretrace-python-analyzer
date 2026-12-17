@@ -32,6 +32,7 @@ from coretrace_python.interprocedural import (
     CallGraphAnalysis,
     ModuleFunction,
     ModuleGraph,
+    ParameterFacts,
 )
 from coretrace_python.ir.lowering import analyzable_functions
 from coretrace_python.semantic.imports import ImportAnalysis, ImportTable
@@ -75,9 +76,10 @@ class ModelPlugin(Plugin):
 class ProjectContext:
     """What a project-scoped plugin sees: the module graph, the dependency graph, the
     advisories every plugin and advisory file contributed, the dependency policy, each
-    module's imports, call graph and functions, and the project's templates with the
-    filters they call. The engine passes the call graphs and functions of modules it
-    served from its cache."""
+    module's imports, call graph and functions, the project's templates with the
+    filters they call, and what every call of each project function passes to its
+    parameters (``parameter_facts``). The engine passes the call graphs and functions of
+    modules it served from its cache."""
 
     def __init__(
         self,
@@ -90,8 +92,10 @@ class ProjectContext:
         root: Path | None = None,
         functions: Mapping[str, tuple[ModuleFunction, ...]] | None = None,
         templates: ProjectTemplates | None = None,
+        parameter_facts: ParameterFacts | None = None,
     ) -> None:
         self.root = root
+        self.parameter_facts = parameter_facts or ParameterFacts()
         self.templates = templates or ProjectTemplates()
         self.graph = graph
         self.dependencies = dependencies
