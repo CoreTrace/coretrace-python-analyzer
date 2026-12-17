@@ -133,3 +133,20 @@ def test_an_extraction_reached_otherwise_stays_whatever_the_callers(tmp_path: Pa
     assert extractions(analysis) == [("helpers.py", 8)]
     assert located(analysis.withdrawn) == [("one_module.py", 7)]
     assert [f.unless for f in analysis.findings if f.rule_id == RULE] == [()]
+
+
+def test_a_mode_keeping_the_directory_private_leaves_the_extraction_to_its_callers(tmp_path: Path) -> None:
+    """``0o700`` keeps the fresh directory to its owner: only the joined parameter keeps
+    the extraction reported, so a closed world withdraws it and an open one names it."""
+
+    root = project(tmp_path, with_mode("0o700"))
+    closed = engine.analyze_project(root, [engine.BUNDLED_PLUGINS], world=AnalysisWorld.CLOSED)
+    opened = engine.analyze_project(root, [engine.BUNDLED_PLUGINS])
+
+    assert extractions(closed) == []
+    assert located(closed.withdrawn) == [("helpers.py", 8), ("one_module.py", 7)]
+    assert extractions(opened) == [("helpers.py", 8), ("one_module.py", 7)]
+    assert opened.withdrawn == ()
+    assert [
+        [(c.function.start_line, c.index) for c in f.unless] for f in opened.findings if f.rule_id == RULE
+    ] == [[(4, 1)], [(4, 1)]]
