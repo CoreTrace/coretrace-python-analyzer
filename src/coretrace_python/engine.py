@@ -97,6 +97,7 @@ from coretrace_python.interprocedural import (
     TemplateCalls,
     TemplateCallsAnalysis,
     build_module_graph,
+    declared_entry_points,
     discover_sources,
     import_names,
     name_modules,
@@ -681,6 +682,7 @@ def analyze_project(
             frozenset(),
             reads={f: tuple(r) for f, r in reads.items()},
         )
+    entry_symbols, unreadable_packaging = declared_entry_points(root)
     facts = parameter_facts(
         world,
         {
@@ -695,7 +697,10 @@ def analyze_project(
             )
             for name in sorted(analysable)
         },
-        sorted(_located(Path(c.path), root) for c in coverage if c.status in ("unreadable", "syntax-error")),
+        sorted(
+            [*(_located(Path(c.path), root) for c in coverage if c.status in ("unreadable", "syntax-error")), *unreadable_packaging]
+        ),
+        entry_symbols,
     )
     context = ProjectContext(
         graph, dependencies, advisories, analysable, call_graphs, policy, root, functions, templates

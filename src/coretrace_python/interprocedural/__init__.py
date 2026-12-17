@@ -37,6 +37,7 @@ from coretrace_python.interprocedural.parameters import (
     Passed,
     PassedArguments,
     UnknownArgument,
+    declared_entry_points,
     parameter_facts,
 )
 from coretrace_python.interprocedural.summaries import (
@@ -102,6 +103,7 @@ __all__ = [
     "UnknownTarget",
     "build_module_graph",
     "cleared_by",
+    "declared_entry_points",
     "discover_files",
     "discover_sources",
     "import_names",

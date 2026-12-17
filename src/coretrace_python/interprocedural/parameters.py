@@ -25,10 +25,13 @@ the whole program, its entry points aside.
 
 from __future__ import annotations
 
+import configparser
 import re
+import tomllib
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum
+from pathlib import Path
 from typing import ClassVar
 
 from coretrace_python.abstract.strings import ModuleStringsAnalysis
@@ -464,6 +467,44 @@ class ModuleCalls:
     functions: tuple[ModuleFunction, ...]
     graph: CallGraph
     arguments: CallArguments
+
+
+def declared_entry_points(root: Path) -> tuple[tuple[SymbolId, ...], tuple[str, ...]]:
+    """The objects the packaging at ``root`` declares as entry points, which the
+    interpreter or a host application calls (``pyproject.toml``: ``[project.scripts]``,
+    ``[project.gui-scripts]``, ``[project.entry-points]``, Poetry's ``scripts`` and
+    ``plugins``; ``setup.cfg``: ``[options.entry_points]``), and the packaging files that
+    could not be read, which may declare any."""
+
+    declared: list[str] = []
+    unreadable: list[str] = []
+    pyproject = root / "pyproject.toml"
+    if pyproject.is_file():
+        try:
+            data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+            unreadable.append("pyproject.toml")
+        else:
+            project = data.get("project", {})
+            poetry = data.get("tool", {}).get("poetry", {})
+            tables = [project.get("scripts", {}), project.get("gui-scripts", {}), poetry.get("scripts", {})]
+            tables += [*project.get("entry-points", {}).values(), *poetry.get("plugins", {}).values()]
+            for table in tables:
+                for value in table.values() if isinstance(table, dict) else ():
+                    declared.append(value.get("callable", "") if isinstance(value, dict) else str(value))
+    setup = root / "setup.cfg"
+    if setup.is_file():
+        parser = configparser.ConfigParser()
+        try:
+            parser.read_string(setup.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, configparser.Error):
+            unreadable.append("setup.cfg")
+        else:
+            if parser.has_section("options.entry_points"):
+                for value in parser["options.entry_points"].values():
+                    declared.extend(line for line in value.splitlines() if line.strip())
+    named = (_named(value) for value in declared)
+    return tuple(sorted({symbol for symbol in named if symbol is not None}, key=str)), tuple(unreadable)
 
 
 # More constants than this make a parameter a constant of unrecorded value.
