@@ -298,6 +298,8 @@ class ProjectAnalysis:
     rules: Mapping[str, RuleDescription] = field(default_factory=_no_rules)
     # What every call of each function of the project passes to its parameters.
     parameter_facts: ParameterFacts = field(default_factory=ParameterFacts)
+    # Findings the parameter facts withdrew, every condition they carry established.
+    withdrawn: tuple[Finding, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -708,6 +710,7 @@ def analyze_project(
     for plugin in all_plugins:
         if isinstance(plugin, ProjectPlugin):
             findings.extend(plugin.analyze_project(context))
+    findings, withdrawn = _withdraw(findings, facts)
     # The context comes first, so that a refiner can read it.
     findings = [_situated(finding, path_in_project(finding.span.source_id, root)) for finding in findings]
     for plugin in all_plugins:
@@ -733,6 +736,7 @@ def analyze_project(
         components,
         rule_descriptions(all_plugins),
         facts,
+        withdrawn,
     )
 
 
@@ -1249,6 +1253,18 @@ def _check_module(
             supported.append(function)
     findings = run_plugins(manager, plugins, tuple(supported), root)
     return (*findings, *notes), tuple(supported)
+
+
+def _withdraw(findings: Sequence[Finding], facts: ParameterFacts) -> tuple[list[Finding], tuple[Finding, ...]]:
+    """The findings kept, and those withdrawn because the parameter facts establish
+    every condition they carry (``Finding.unless``)."""
+
+    kept: list[Finding] = []
+    withdrawn: list[Finding] = []
+    for finding in findings:
+        established = finding.unless and all(facts.fact(c.function, c.index) is not None for c in finding.unless)
+        (withdrawn if established else kept).append(finding)
+    return kept, tuple(withdrawn)
 
 
 def _registered(sources: SourceManager, path: str) -> SourceFile:
