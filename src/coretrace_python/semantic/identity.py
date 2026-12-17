@@ -37,3 +37,20 @@ class SymbolId:
 
     def __str__(self) -> str:
         return self.canonical_name
+
+
+def python_component(part: str) -> str:
+    """``part`` as one component of a canonical symbol. A project module's name need not
+    be an identifier (``network-topologer``, ``2fa``), but its symbols must be stable
+    ones: each invalid character becomes an underscore, and a leading digit gets one."""
+
+    if part.isidentifier():
+        return part
+    cleaned = "".join(c if (c.isalnum() or c == "_") else "_" for c in part)
+    return cleaned if cleaned.isidentifier() else f"_{cleaned}"
+
+
+def python_path(dotted: str) -> str:
+    """Each component of ``dotted`` as a canonical symbol component (``python_component``)."""
+
+    return ".".join(python_component(part) for part in dotted.split("."))
