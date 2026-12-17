@@ -1063,3 +1063,30 @@ def test_cpython_creates_the_directories_of_an_extraction_under_the_process_umas
         modes.append(tuple(stat.S_IMODE(os.stat(path).st_mode) for path in created))
 
     assert modes == [(0o700, 0o755, 0o755), (0o700, 0o775, 0o775), (0o700, 0o777, 0o777)]
+
+
+def modes_text(modes: tuple[str, ...]) -> str:
+    """One function per mode, setting it on a fresh directory before extracting there."""
+
+    return "import os, tempfile, zipfile\n" + "".join(
+        f"def unpack_{index}(path):\n"
+        "    destination = tempfile.mkdtemp()\n"
+        f"    os.chmod(destination, {mode})\n"
+        "    zipfile.ZipFile(path).extractall(destination)\n"
+        for index, mode in enumerate(modes)
+    )
+
+
+def test_modes_that_let_no_other_user_search_a_fresh_directory_are_not_reported() -> None:
+    """Reading or writing it without its search bit makes nothing there and reaches
+    nothing below, whatever modes the extraction gives the directories it creates."""
+
+    assert lines(modes_text(("0o700", "0o744", "0o722", "0o766", "0o740", "0o704", "0o500"))) == []
+
+
+def test_modes_that_let_another_user_search_a_fresh_directory_are_reported() -> None:
+    """Searching it reaches the directories below, which the extraction creates under the
+    process umask: ``0o775`` or ``0o777`` when it lets the group or others write."""
+
+    modes = ("0o755", "0o711", "0o701", "0o710", "0o750", "0o777", "0o733")
+    assert lines(modes_text(modes)) == [5 + 4 * index for index in range(len(modes))]
