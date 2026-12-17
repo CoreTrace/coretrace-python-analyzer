@@ -7,11 +7,14 @@ module does not establish, and which functions the module hands on. It reads eve
 and attribute chain of the module in the scope Python evaluates it in, decorators and
 default values included, which the IR does not lower: a function read otherwise than as
 the callee of a call the call graph resolves to it escapes, since it may then be called
-anywhere with anything.
+anywhere with anything. So does a function named by a dotted path in a string, as an
+entry point or a setting names it (``"app.cli:main"``). A module reading its own
+namespace is reflective; one running text or importing a computed name is dynamic.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import ClassVar
@@ -85,6 +88,10 @@ class CallArguments:
     escaping: frozenset[str] = frozenset()
     escaping_symbols: frozenset[SymbolId] = frozenset()
     inspected_symbols: frozenset[SymbolId] = frozenset()
+    # Whether the module reads its own namespace, which may call any of its functions.
+    reflective: bool = False
+    # Whether it runs text or imports a computed name, which may call any function.
+    dynamic: bool = False
 
 
 def _passed(
@@ -130,6 +137,46 @@ def _calls(
     return found
 
 
+# What reads a module's namespace by name.
+_NAMESPACES = frozenset(SymbolId(f"python.builtins.{name}") for name in ("globals", "vars", "locals"))
+# What runs text or reaches a module or a function by a name computed at run time.
+_DYNAMIC = frozenset(
+    SymbolId(f"python.{name}")
+    for name in (
+        "builtins.eval",
+        "builtins.exec",
+        "builtins.compile",
+        "importlib.reload",
+        "pkgutil.resolve_name",
+        "sys.modules",
+    )
+)
+_DYNAMIC_MODULES = ("python.importlib.util.", "python.importlib.machinery.", "python.runpy.")
+# The importers a constant module name may be given to: ``import_module`` returns the
+# module named, ``__import__`` the top-level package it lies in.
+_IMPORT_MODULE = SymbolId("python.importlib.import_module")
+_IMPORTERS = frozenset({_IMPORT_MODULE, SymbolId("python.builtins.__import__"), SymbolId("python.importlib.__import__")})
+# A dotted path to an object, as entry points (``name = module:attribute [extra]``) and
+# settings write it: at least two components, or a module and an attribute.
+_IDENTIFIER = r"[A-Za-z_]\w*"
+_DOTTED = rf"{_IDENTIFIER}(?:\.{_IDENTIFIER})*"
+_PATH = re.compile(
+    rf"\s*(?:[\w.-]+\s*=\s*)?(?P<module>{_DOTTED})\s*(?::\s*(?P<attribute>{_DOTTED}))?\s*(?:\[[^\]]*\])?\s*"
+)
+
+
+def _named(text: str) -> SymbolId | None:
+    """The symbol a string names when it is written as a dotted path."""
+
+    match = _PATH.fullmatch(text)
+    if match is None:
+        return None
+    module, attribute = match.group("module"), match.group("attribute")
+    if attribute is None and "." not in module:
+        return None
+    return SymbolId(f"python.{module}" if attribute is None else f"python.{module}.{attribute}")
+
+
 @dataclass(frozen=True)
 class _Local:
     """A function of the module, by its call graph name."""
@@ -155,6 +202,8 @@ class _References:
         self.escaping: set[str] = set()
         self.escaping_symbols: set[SymbolId] = set()
         self.inspected_symbols: set[SymbolId] = set()
+        self.reflective = False
+        self.dynamic = False
 
     def visit(self, node: object, scope: ScopeId) -> None:
         if isinstance(node, nodes.Function):
@@ -188,6 +237,8 @@ class _References:
             self.visit(node.element, inner)
         elif isinstance(node, nodes.Call):
             if isinstance(node.callee, nodes.Name | nodes.Attribute) and _links(node.callee) is not None:
+                if self.table.resolve_expression(scope, node.callee) in _IMPORTERS:
+                    self.imported(node, scope)
                 self.chain(node.callee, scope, node.span)
             else:
                 self.visit(node.callee, scope)
@@ -197,9 +248,26 @@ class _References:
                 self.visit(keyword.value, scope)
         elif isinstance(node, nodes.Name | nodes.Attribute) and _links(node) is not None:
             self.chain(node, scope, None)
+        elif isinstance(node, nodes.Constant) and isinstance(node.value, str):
+            named = _named(node.value)
+            if named is not None:
+                self.escaping_symbols.add(named)
         else:
             for child in children(node):  # type: ignore[arg-type]
                 self.visit(child, scope)
+
+    def imported(self, call: nodes.Call, scope: ScopeId) -> None:
+        """An import by name: the module a constant absolute name gives escapes, a computed
+        or relative name may give any module."""
+
+        name = call.arguments[0] if call.arguments else None
+        if not isinstance(name, nodes.Constant) or not isinstance(name.value, str) or not _named(name.value + ".x"):
+            self.dynamic = True
+            return
+        module = name.value
+        if self.table.resolve_expression(scope, call.callee) != _IMPORT_MODULE:
+            module = module.partition(".")[0]
+        self.escaping_symbols.add(SymbolId(f"python.{module}"))
 
     def parameters(self, parameters: tuple[nodes.Parameter, ...], scope: ScopeId) -> None:
         # Defaults and annotations are evaluated where the function is defined.
@@ -225,6 +293,8 @@ class _References:
                 reference = None
             if reference is None:
                 continue
+            if isinstance(reference, SymbolId):
+                self.reached(reference, imported=called_at is not None and index + 1 == len(links))
             if index + 1 < len(links):
                 following = links[index + 1]
                 assert isinstance(following, nodes.Attribute)
@@ -232,6 +302,16 @@ class _References:
                 self.read(reference, inspected=not special)
             elif called_at is None or not self.resolved(reference, called_at):
                 self.read(reference, inspected=False)
+
+    def reached(self, symbol: SymbolId, *, imported: bool) -> None:
+        """Mark what reading ``symbol`` reaches: the module's namespace, or anything.
+        ``imported`` says the symbol is called, so an importer was judged by its name."""
+
+        if symbol in _NAMESPACES:
+            self.reflective = True
+        dynamic = symbol in _DYNAMIC or symbol.canonical_name.startswith(_DYNAMIC_MODULES)
+        if dynamic or (symbol in _IMPORTERS and not imported):
+            self.dynamic = True
 
     def resolve(self, identifier: str, scope: ScopeId) -> _Reference | None:
         resolution = self.scopes.resolve(scope, identifier)
@@ -293,4 +373,6 @@ class CallArgumentsAnalysis(Analysis[CallArguments]):
             frozenset(references.escaping),
             frozenset(references.escaping_symbols),
             frozenset(references.inspected_symbols),
+            references.reflective,
+            references.dynamic,
         )
