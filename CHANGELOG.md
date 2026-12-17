@@ -92,6 +92,11 @@
   modules handed on, star-imported or reading their own namespace, dynamic code and files
   that cannot be analysed leave the calls unknown, and nothing is established for them.
 
+### Dependencies
+
+- A `pyproject.toml` that is not valid TOML no longer stops the check of a directory with
+  a `ValueError`: it is reported as a `syntax-error`, and the modules are still analysed.
+
 ## 0.25.0 (2026-11-01)
 
 ### Compatibility and migration
