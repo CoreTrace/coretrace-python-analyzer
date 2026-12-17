@@ -4,6 +4,7 @@ from coretrace_python.findings.coverage import Coverage, FileCoverage
 from coretrace_python.findings.model import (
     FINDING_SCHEMA_VERSION,
     Confidence,
+    ConstantParameter,
     Finding,
     RelatedLocation,
     Severity,
@@ -17,6 +18,7 @@ __all__ = [
     "PLUGIN",
     "Component",
     "Confidence",
+    "ConstantParameter",
     "Coverage",
     "FileCoverage",
     "Finding",
