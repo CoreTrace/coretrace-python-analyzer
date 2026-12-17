@@ -102,6 +102,8 @@ class _Kind(Enum):
 
 
 _PATHS = frozenset({_Kind.PATH, _Kind.BELOW})
+# The search bits of the group and of others on a directory (``S_IXGRP | S_IXOTH``).
+_SEARCH_BY_OTHERS = 0o011
 # An argument of a call, by keyword and by position.
 _Argument = tuple[str | None, int | None]
 
@@ -575,8 +577,11 @@ class _Flow:
         """Whether ``call`` runs ``operation`` on a value of kind ``kind`` handing the
         path to no code of the program, making no link and keeping the directory
         private. Below a directory private to its owner, no other user reaches anything,
-        whatever its permissions; the directory itself stays private when its mode
-        grants nothing to the group and others."""
+        whatever its permissions. The directory itself stays private when its mode lets
+        neither the group nor others search it: without that bit they make nothing
+        there and reach nothing below, whether they may read or write it. With it, they
+        reach the directories below, which the extraction creates under the process
+        umask, unknown here: group or world writable under ``0o002`` or ``0``."""
 
         if call.starred:  # after ``*args``, which argument is which is unknown
             return False
@@ -590,7 +595,7 @@ class _Flow:
             return True
         modes = _arguments(call, operation.mode)
         return bool(modes) and all(
-            type(mode := self.constant(value)) is int and mode & 0o077 == 0 for value in modes
+            type(mode := self.constant(value)) is int and mode & _SEARCH_BY_OTHERS == 0 for value in modes
         )
 
     def built(self, reader: Instruction | Terminator, value: Value, kind: _Kind) -> tuple[Value, _Kind] | None:
