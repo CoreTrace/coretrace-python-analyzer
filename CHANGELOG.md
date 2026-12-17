@@ -74,6 +74,10 @@
   of the closures that capture its name, recursion included. A module-level function, or
   one that is decorated, handed on or captured under another name, may be called from
   elsewhere, so its parameters stay of unknown type.
+- In a closed world (`--analysis-world closed`), `unsafe-archive-extraction` no longer
+  reports a `zipfile` extraction that only the parameters of a module-level function kept
+  reported, when every call of that function passes each of them a constant. In an open
+  world, the default, such an extraction is reported as before.
 
 ### Analysis
 
