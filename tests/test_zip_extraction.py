@@ -1003,3 +1003,63 @@ def test_a_nested_function_closures_and_itself_call_with_plain_values_is_not_rep
     )
 
     assert lines(text) == []
+
+
+def made(path: Path) -> bool:
+    """Whether the process may make a link at ``path``."""
+
+    try:
+        os.symlink("../outside", path)
+    except PermissionError:
+        return False
+    return True
+
+
+@pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0, reason="needs directory permissions that bind their owner")
+@pytest.mark.parametrize(
+    ("mode", "in_directory", "below"),
+    [
+        (0o600, False, False),
+        (0o400, False, False),
+        (0o200, False, False),
+        (0o500, False, True),
+        (0o100, False, True),
+        (0o300, True, True),
+    ],
+)
+def test_cpython_lets_a_user_make_a_link_there_or_below_only_through_the_search_bit(
+    tmp_path: Path, mode: int, in_directory: bool, below: bool
+) -> None:
+    """Shown on the owner's bits, which POSIX applies alike to the group's and others':
+    reading or writing a directory without searching it makes nothing there and reaches
+    nothing below; searching it alone reaches the directories below, whose own bits then
+    decide."""
+
+    directory = tmp_path / "directory"
+    directory.mkdir()
+    (directory / "sub").mkdir(mode=0o700)
+    directory.chmod(mode)
+    try:
+        assert (made(directory / "planted"), made(directory / "sub" / "planted")) == (in_directory, below)
+    finally:
+        directory.chmod(0o700)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="needs POSIX permissions")
+def test_cpython_creates_the_directories_of_an_extraction_under_the_process_umask(tmp_path: Path) -> None:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("member/", "")
+        archive.writestr("nested/written.txt", "x")
+    modes: list[tuple[int, ...]] = []
+    for umask in (0o022, 0o002, 0o000):
+        previous = os.umask(umask)
+        try:
+            destination = Path(tempfile.mkdtemp(dir=tmp_path))
+            zipfile.ZipFile(io.BytesIO(buffer.getvalue())).extractall(destination)
+        finally:
+            os.umask(previous)
+        created = (destination, destination / "member", destination / "nested")
+        modes.append(tuple(stat.S_IMODE(os.stat(path).st_mode) for path in created))
+
+    assert modes == [(0o700, 0o755, 0o755), (0o700, 0o775, 0o775), (0o700, 0o777, 0o777)]
