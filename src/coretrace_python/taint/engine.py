@@ -76,6 +76,7 @@ from coretrace_python.ir.model import (
     Value,
 )
 from coretrace_python.ir.ssa import SSAAnalysis
+from coretrace_python.semantic.identity import python_written, written_path
 from coretrace_python.semantic.scopes import ScopeAnalysis, ScopeId, ScopeTable
 from coretrace_python.semantic.symbols import SymbolAnalysis, SymbolId, SymbolTable
 from coretrace_python.source import SourceSpan
@@ -377,7 +378,7 @@ class _TaintProblem(DataflowProblem[State]):
         if symbol == source.symbol:
             return taint
         read = symbol.canonical_name.removeprefix(f"{source.symbol.canonical_name}.").split(".")[0]
-        return self.attribute(taint, read)
+        return self.attribute(taint, python_written(read))
 
     def attribute(self, taint: Taint, name: str) -> Taint:
         """What attribute ``name`` of a value carrying ``taint`` carries: text when every
@@ -411,7 +412,7 @@ class _TaintProblem(DataflowProblem[State]):
                 # ``App(x)`` with ``App`` defined in another file: its ``__init__``.
                 project = self.project.summary(target.symbol.attribute("__init__"))
             if project is not None:
-                through = target.symbol.canonical_name.removeprefix("python.")
+                through = written_path(target.symbol.canonical_name.removeprefix("python."))
                 bound = () if project.static else self.receiver(call, project.name)
                 arguments = (*(self.deep(r, state) for r in bound), *arguments)
                 result = self.known(
@@ -1103,7 +1104,7 @@ def parameter_sources(
         for named in models.named_parameters:
             if named.matches(parameter.name):
                 sources[index] = Source(
-                    SymbolId(f"python.parameter.{parameter.name}"), named.label, named.kinds
+                    SymbolId("python.parameter").attribute(parameter.name), named.label, named.kinds
                 )
                 break
     return sources

@@ -75,5 +75,5 @@ def test_an_entry_written_before_call_arguments_were_kept_is_refused(tmp_path: P
     written["format"] = 19
     (tmp_path / "key.json").write_text(json.dumps(written), encoding="utf-8")
 
-    assert CACHE_FORMAT == 20
+    assert CACHE_FORMAT == 21
     assert cache.load("key") is None
