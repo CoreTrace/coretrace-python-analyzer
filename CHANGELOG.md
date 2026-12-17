@@ -54,8 +54,10 @@
   there with `shutil.copy`, and join to it a module-level name bound once to a string.
   The source of `shutil.copy` must be of a built-in type, since `os.path.basename` hands
   it the destination. `shutil.copy(..., follow_symlinks=False)`, which copies a link as a
-  link, and a mode granting the group or others anything on the directory itself keep
-  the extraction reported.
+  link, and a mode letting the group or others search the directory itself keep the
+  extraction reported: searching it reaches the directories below, which the extraction
+  creates under the process umask. A mode letting them only read or write it, such as
+  `0o744`, does not.
 - `unsafe-archive-extraction` counts a parameter of a function defined with `def` inside
   another function as a value of a built-in type when every call of it passes one, by
   position, by keyword or as a constant default: the calls of its enclosing function and
