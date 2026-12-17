@@ -151,3 +151,26 @@ def test_a_mode_keeping_the_directory_private_leaves_the_extraction_to_its_calle
     assert [
         [(c.function.start_line, c.index) for c in f.unless] for f in opened.findings if f.rule_id == RULE
     ] == [[(4, 1)], [(4, 1)]]
+
+
+def test_a_directory_others_may_write_and_search_keeps_the_extraction_whatever_the_callers(tmp_path: Path) -> None:
+    analysis = engine.analyze_project(
+        project(tmp_path, with_mode("0o777")), [engine.BUNDLED_PLUGINS], world=AnalysisWorld.CLOSED
+    )
+
+    assert extractions(analysis) == [("helpers.py", 8)]
+    assert located(analysis.withdrawn) == [("one_module.py", 7)]
+    assert [f.unless for f in analysis.findings if f.rule_id == RULE] == [()]
+
+
+def test_a_directory_others_may_read_but_not_search_leaves_the_extraction_to_its_callers(tmp_path: Path) -> None:
+    root = project(tmp_path, with_mode("0o744"))
+    closed = engine.analyze_project(root, [engine.BUNDLED_PLUGINS], world=AnalysisWorld.CLOSED)
+    opened = engine.analyze_project(root, [engine.BUNDLED_PLUGINS])
+
+    assert extractions(closed) == []
+    assert located(closed.withdrawn) == [("helpers.py", 8), ("one_module.py", 7)]
+    assert extractions(opened) == [("helpers.py", 8), ("one_module.py", 7)]
+    assert [
+        [(c.function.start_line, c.index) for c in f.unless] for f in opened.findings if f.rule_id == RULE
+    ] == [[(4, 1)], [(4, 1)]]
