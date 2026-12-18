@@ -109,6 +109,12 @@
 
 - A `pyproject.toml` that is not valid TOML no longer stops the check of a directory with
   a `ValueError`: it is reported as a `syntax-error`, and the modules are still analysed.
+- A `pyproject.toml` that is valid TOML but declares its entry points in a shape packaging
+  refuses, such as `entry-points = []`, Poetry `plugins = []` or a script that is not a
+  `module:attribute` name, no longer stops the check of a directory with an
+  `AttributeError` or a `TypeError`. It counts as a `pyproject.toml` that cannot be read:
+  in a closed world, it may declare any entry point, so no module-level function keeps a
+  parameter fact.
 
 ## 0.25.0 (2026-11-01)
 
