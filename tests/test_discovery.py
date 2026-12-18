@@ -46,9 +46,9 @@ def test_virtual_environments_are_skipped_whatever_their_name(tmp_path: Path) ->
 
 
 def test_project_symbols_tolerate_non_identifier_module_names() -> None:
-    assert project_symbol("network-topologer.main", "run") == SymbolId("python.network_topologer.main.run")
-    assert project_symbol("docutils-script", "load") == SymbolId("python.docutils_script.load")
-    assert project_symbol("2fa.codes", "verify") == SymbolId("python._2fa.codes.verify")
+    assert project_symbol("network-topologer.main", "run") == SymbolId("python.__esc_network_2d_topologer.main.run")
+    assert project_symbol("docutils-script", "load") == SymbolId("python.__esc_docutils_2d_script.load")
+    assert project_symbol("2fa.codes", "verify") == SymbolId("python.__esc_2fa.codes.verify")
     assert project_symbol("app.views", "Ping.get") == SymbolId("python.app.views.Ping.get")
 
 
@@ -70,7 +70,7 @@ def test_dashed_packages_are_analysed_instead_of_crashing(tmp_path: Path) -> Non
     assert [(f.rule_id, Path(str(f.span.source_id)).name, f.span.start_line) for f in analysis.findings] == [
         ("command-injection", "__main__.py", 4)
     ]
-    assert SymbolId("python.network_topologer.traceroute.probe") in analysis.index.symbols
+    assert SymbolId("python.__esc_network_2d_topologer.traceroute.probe") in analysis.index.symbols
 
 
 def test_undecodable_files_become_notes_and_the_rest_is_analysed(tmp_path: Path) -> None:

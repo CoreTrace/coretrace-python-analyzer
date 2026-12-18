@@ -69,6 +69,7 @@ from coretrace_python.interprocedural import (
     TemplateFilter,
     discover_files,
 )
+from coretrace_python.semantic.identity import python_written
 from coretrace_python.semantic.imports import ImportResolutionError, analyze_imports
 from coretrace_python.semantic.scopes import (
     BindingKind,
@@ -1516,7 +1517,7 @@ def _library_attribute(symbol: SymbolId | None) -> str | None:
     if symbol is None:
         return None
     owner, _, name = symbol.canonical_name.rpartition(".")
-    return name if "." in owner and SymbolId(owner) in _LIBRARY_CLASSES else None
+    return python_written(name) if "." in owner and SymbolId(owner) in _LIBRARY_CLASSES else None
 
 
 def _decorated(call: nodes.Call, function: str) -> str | None:

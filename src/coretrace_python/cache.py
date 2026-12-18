@@ -60,8 +60,11 @@ from coretrace_python.source import FileLocation, Location, SourceId, SourceSpan
 # insertion order. They must be recomputed with canonical ordering (#261).
 # Findings carry their related locations from format 18 on (#271). A module's key holds
 # the names it is imported by from format 19 on (#264). A module keeps what its calls pass
-# and the functions it hands on, and findings their conditions, from format 20 on.
-CACHE_FORMAT = 20
+# and the functions it hands on, and findings their conditions, from format 20 on. The
+# project symbols of a module whose name is not made of identifiers are escaped without
+# collision from format 21 on (#295): an entry naming ``pkg.my-sub`` as ``pkg.my_sub``
+# would merge it with that one.
+CACHE_FORMAT = 21
 
 
 @dataclass(frozen=True)

@@ -75,5 +75,18 @@ def test_an_entry_written_before_call_arguments_were_kept_is_refused(tmp_path: P
     written["format"] = 19
     (tmp_path / "key.json").write_text(json.dumps(written), encoding="utf-8")
 
-    assert CACHE_FORMAT == 20
+    assert CACHE_FORMAT == 21
+    assert cache.load("key") is None
+
+
+def test_an_entry_written_before_project_symbols_were_escaped_is_refused(tmp_path: Path) -> None:
+    """Format 20 kept call arguments, but named a module below ``pkg/my-sub`` as
+    ``pkg.my_sub``, which merges it with ``pkg/my_sub`` (#295)."""
+
+    cache = ProjectCache(tmp_path)
+    cache.store("key", entry())
+    written = json.loads((tmp_path / "key.json").read_text(encoding="utf-8"))
+    written["format"] = 20
+    (tmp_path / "key.json").write_text(json.dumps(written), encoding="utf-8")
+
     assert cache.load("key") is None

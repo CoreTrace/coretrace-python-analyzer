@@ -23,6 +23,7 @@ from types import MappingProxyType
 
 from coretrace_python.hir import nodes
 from coretrace_python.interprocedural.summaries import ProjectSummaries, SummaryIndex
+from coretrace_python.semantic.identity import python_path
 from coretrace_python.semantic.imports import ImportTable
 from coretrace_python.semantic.symbols import SymbolId
 from coretrace_python.source import SourceFile, SourceManager
@@ -131,9 +132,9 @@ def import_names(source: SourceFile) -> tuple[tuple[str, Path | None], ...]:
 def module_symbol(module_name: str) -> SymbolId:
     """The canonical symbol of a project module, which the symbols of its functions
     extend. A module whose name is not an identifier cannot be imported by that name,
-    but it still needs a stable symbol: invalid characters become underscores."""
+    but it still needs a stable symbol: each component is one (``python_path``)."""
 
-    return SymbolId("python." + ".".join(_component(part) for part in module_name.split(".")))
+    return SymbolId(f"python.{python_path(module_name)}")
 
 
 def project_symbol(module_name: str, qualified_name: str) -> SymbolId:
@@ -141,15 +142,7 @@ def project_symbol(module_name: str, qualified_name: str) -> SymbolId:
 
     # A synthetic body function is ``<module>`` or ``Cls.<body>``: valid as a name, not
     # as a symbol component. Nothing calls a body, so its symbol only needs to be one.
-    qualified = ".".join(_component(part) for part in qualified_name.split("."))
-    return SymbolId(f"{module_symbol(module_name).canonical_name}.{qualified}")
-
-
-def _component(part: str) -> str:
-    if part.isidentifier():
-        return part
-    cleaned = "".join(c if (c.isalnum() or c == "_") else "_" for c in part)
-    return cleaned if cleaned.isidentifier() else f"_{cleaned}"
+    return SymbolId(f"{module_symbol(module_name).canonical_name}.{python_path(qualified_name)}")
 
 
 @dataclass(frozen=True)
@@ -275,8 +268,9 @@ def build_module_graph(
                     candidates.add(alias.name)
                     if "." in alias.name:
                         dotted_tops.add(alias.name.partition(".")[0])
-        for symbol in imports[name].all_symbols():
-            path = symbol.canonical_name.removeprefix("python.")
+        # The paths as the statements resolve them, not their symbols: ``pkg.my_sub``
+        # must not name ``pkg/my-sub``, which only a relative import from it reaches.
+        for path in imports[name].targets():
             # ``import app.config`` binds ``app``; the statement already named the module.
             if path not in dotted_tops:
                 candidates.add(path)

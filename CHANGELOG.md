@@ -4,6 +4,14 @@
 
 ### Compatibility and migration
 
+- The project symbols of a module whose name is not made of identifiers, such as
+  `network-topologer` or `2fa`, change (#295). Such a component is now escaped,
+  `__esc_network_2d_topologer`, where its invalid characters became underscores, which
+  gave `my-sub` and `my_sub`, or `2fa` and `_2fa`, one symbol and merged their functions.
+  An identifier that starts with `__esc_` is escaped too; every other symbol is
+  unchanged. A plugin naming such a symbol follows the new form, messages name the module
+  as the project writes it (`pkg.my-sub.helper.run`), and cached results are computed
+  again once.
 - Plugin API, additive: `SymbolCallDetector.accepts_in(ctx, function, call, symbol)` judges
   a detected call with the function it is in, from the analyses the detector requires, and
   `coretrace_python.ir.defuse.readers(function, uses, value)` gives where a value is read,
@@ -20,9 +28,9 @@
   call, and `ProjectContext.parameter_facts` gives the facts of the run. Reports and
   baselines leave the conditions out; `ProjectAnalysis.withdrawn` lists the findings
   withdrawn.
-- Cache format 20: a module's entry keeps what its calls pass and the functions it hands
-  on, and its findings their conditions. Entries of earlier formats are refused, so every
-  module is analysed once more.
+- Cache format 21: a module's entry keeps what its calls pass and the functions it hands
+  on, its findings their conditions, and the project symbols escaped as above. Entries of
+  earlier formats are refused, so every module is analysed once more.
 
 ### Secrets
 
@@ -81,6 +89,11 @@
 
 ### Analysis
 
+- A relative import in a module below a directory whose name is not an identifier, such
+  as `tests/test-extensions` or `pkg/my-sub`, no longer stops the analysis of the whole
+  project with a `ValueError` (#295). It resolves to the module it names beside it, and
+  calls through it are followed. An absolute import still resolves by what it spells
+  only: `pkg.my_sub` names `pkg/my_sub` or nothing, never `pkg/my-sub`.
 - The analyzer establishes, for each parameter of a project, the constants every call
   passes, through keywords, defaults, callers' own parameters and recursion, once every
   module is analysed. `--analysis-world` (`analyze_project(world=...)`) says who may call
