@@ -469,12 +469,35 @@ class ModuleCalls:
     arguments: CallArguments
 
 
+class _MalformedDeclaration(ValueError):
+    """Valid TOML whose entry points have a shape packaging does not accept."""
+
+
+def _table(value: object) -> Mapping[str, object]:
+    """``value``, a table of the packaging metadata, or a malformed declaration."""
+
+    if not isinstance(value, dict):
+        raise _MalformedDeclaration(f"expected a table, got {type(value).__name__}")
+    return value
+
+
+def _entry_target(value: object) -> str:
+    """The object an entry names, written as ``module:attribute``: the value itself, or
+    the ``callable`` of a Poetry table."""
+
+    target = value.get("callable", "") if isinstance(value, dict) else value
+    if not isinstance(target, str):
+        raise _MalformedDeclaration(f"expected an entry point name, got {type(target).__name__}")
+    return target
+
+
 def declared_entry_points(root: Path) -> tuple[tuple[SymbolId, ...], tuple[str, ...]]:
     """The objects the packaging at ``root`` declares as entry points, which the
     interpreter or a host application calls (``pyproject.toml``: ``[project.scripts]``,
     ``[project.gui-scripts]``, ``[project.entry-points]``, Poetry's ``scripts`` and
     ``plugins``; ``setup.cfg``: ``[options.entry_points]``), and the packaging files that
-    could not be read, which may declare any."""
+    could not be read, which may declare any. A ``pyproject.toml`` whose entry points are
+    not tables of names, valid TOML as it may be, is one: packaging refuses it."""
 
     declared: list[str] = []
     unreadable: list[str] = []
@@ -482,16 +505,15 @@ def declared_entry_points(root: Path) -> tuple[tuple[SymbolId, ...], tuple[str, 
     if pyproject.is_file():
         try:
             data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
-        except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
-            unreadable.append("pyproject.toml")
-        else:
-            project = data.get("project", {})
-            poetry = data.get("tool", {}).get("poetry", {})
+            project = _table(data.get("project", {}))
+            poetry = _table(_table(data.get("tool", {})).get("poetry", {}))
             tables = [project.get("scripts", {}), project.get("gui-scripts", {}), poetry.get("scripts", {})]
-            tables += [*project.get("entry-points", {}).values(), *poetry.get("plugins", {}).values()]
-            for table in tables:
-                for value in table.values() if isinstance(table, dict) else ():
-                    declared.append(value.get("callable", "") if isinstance(value, dict) else str(value))
+            for groups in (project.get("entry-points", {}), poetry.get("plugins", {})):
+                tables.extend(_table(groups).values())
+            # All or nothing: a file packaging refuses declares nothing it can be read for.
+            declared.extend([_entry_target(value) for table in tables for value in _table(table).values()])
+        except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError, _MalformedDeclaration):
+            unreadable.append("pyproject.toml")
     setup = root / "setup.cfg"
     if setup.is_file():
         parser = configparser.ConfigParser()
