@@ -23,12 +23,6 @@
       "line": 17,
       "rule": "missing-timeout",
       "function": "fetch_and_unzip_test_db"
-    },
-    {
-      "file": "tests/testing_utils.py",
-      "line": 26,
-      "rule": "unsafe-archive-extraction",
-      "function": "fetch_and_unzip_test_db"
     }
   ]
 }

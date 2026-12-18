@@ -117,7 +117,11 @@ class AstHIRBuilder:
                 items.append((None if key is None else self.expression(key), self.expression(value)))
             return nodes.Dict(tuple(items), span)
         if isinstance(node, ast.JoinedStr):
-            return nodes.FormattedString(tuple(self.formatted_parts(node)), span)
+            parts: list[tuple[nodes.Expression, int | None]] = []
+            self.formatted_parts(node, None, parts)
+            return nodes.FormattedString(
+                tuple(part for part, _ in parts), span, tuple(spec_of for _, spec_of in parts)
+            )
         if isinstance(node, ast.Slice):
             return nodes.Slice(
                 self.expression(node.lower) if node.lower is not None else None,
@@ -170,18 +174,25 @@ class AstHIRBuilder:
     def elements(self, elements: list[ast.expr]) -> tuple[nodes.Expression, ...]:
         return tuple(self.expression(element) for element in elements)
 
-    def formatted_parts(self, node: ast.JoinedStr) -> list[nodes.Expression]:
-        parts: list[nodes.Expression] = []
+    def formatted_parts(
+        self, node: ast.JoinedStr, spec_of: int | None, parts: list[tuple[nodes.Expression, int | None]]
+    ) -> None:
+        """Append the parts of ``node`` to ``parts``, each with ``spec_of``, the index of
+        the part whose specification ``node`` is, if any; a specification's constants
+        are dropped."""
+
         for value in node.values:
             if isinstance(value, ast.Constant):
-                parts.append(nodes.Constant(value.value, self.span(value)))
+                part: nodes.Expression = nodes.Constant(value.value, self.span(value))
             elif isinstance(value, ast.FormattedValue):
-                parts.append(self.expression(value.value))
-                if isinstance(value.format_spec, ast.JoinedStr):
-                    parts.extend(p for p in self.formatted_parts(value.format_spec) if not isinstance(p, nodes.Constant))
+                part = self.expression(value.value)
             else:  # pragma: no cover - the grammar allows nothing else
                 self.fail(value)
-        return parts
+            if spec_of is not None and isinstance(part, nodes.Constant):
+                continue
+            parts.append((part, spec_of))
+            if isinstance(value, ast.FormattedValue) and isinstance(value.format_spec, ast.JoinedStr):
+                self.formatted_parts(value.format_spec, len(parts) - 1, parts)
 
     def target(self, node: ast.expr) -> nodes.Target:
         if isinstance(node, ast.Name):

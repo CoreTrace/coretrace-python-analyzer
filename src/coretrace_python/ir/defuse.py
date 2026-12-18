@@ -10,7 +10,16 @@ from typing import ClassVar
 from coretrace_python.analysis import AnalysisContext, AnyAnalysis, FunctionAnalysis
 from coretrace_python.cfg import BlockId
 from coretrace_python.hir import nodes
-from coretrace_python.ir.model import Call, ForNext, FunctionIR, Instruction, Phi, Terminator, Value
+from coretrace_python.ir.model import (
+    Call,
+    ForNext,
+    FunctionIR,
+    Instruction,
+    Phi,
+    Terminator,
+    Value,
+    successors,
+)
 from coretrace_python.ir.ssa import SSAAnalysis
 
 
@@ -99,6 +108,49 @@ def readers(function: FunctionIR, uses: DefUse, value: Value) -> tuple[tuple[Use
         (use, blocks[use.block].terminator if use.index is None else blocks[use.block].instructions[use.index])
         for use in uses.uses(value)
     )
+
+
+def may_reach(function: FunctionIR, start: Use, end: Use, avoiding: Definition | None = None) -> bool:
+    """Whether ``end`` may run after ``start`` in one execution of ``function``, without
+    ``avoiding`` running in between: a path of the control flow graph from just after
+    ``start`` to ``end``, exception edges included, that no execution of ``avoiding`` cuts.
+    ``avoiding`` is a definition, after which ``end`` sees another value than ``start``
+    did. An exception edge counts from any point of its block, so the answer may be yes
+    where no execution exists, never no where one does."""
+
+    blocks = {block.id: block for block in function.blocks}
+
+    def at(block: BlockId, index: int | None) -> int:
+        return len(blocks[block].instructions) if index is None else index
+
+    cut = None if avoiding is None or avoiding.block is None else (avoiding.block, at(avoiding.block, avoiding.index))
+
+    def cut_within(block: BlockId, after: int, before: int) -> bool:
+        return cut is not None and cut[0] == block and after < cut[1] < before
+
+    def normal(block: BlockId) -> list[BlockId]:
+        found = blocks[block]
+        return [target for target in successors(found) if target not in found.exception_targets]
+
+    start_at, end_at = at(start.block, start.index), at(end.block, end.index)
+    if start.block == end.block and start_at < end_at and not cut_within(start.block, start_at, end_at):
+        return True
+    first = blocks[start.block]
+    pending = list(first.exception_targets)
+    if not cut_within(start.block, start_at, len(first.instructions) + 1):
+        pending.extend(normal(start.block))
+    seen: set[BlockId] = set()
+    while pending:
+        block = pending.pop()
+        if block in seen:
+            continue
+        seen.add(block)
+        if block == end.block and not cut_within(block, -1, end_at):
+            return True
+        pending.extend(blocks[block].exception_targets)
+        if not cut_within(block, -1, len(blocks[block].instructions) + 1):
+            pending.extend(normal(block))
+    return False
 
 
 class DefUseAnalysis(FunctionAnalysis[DefUse]):

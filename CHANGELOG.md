@@ -8,6 +8,11 @@
   a detected call with the function it is in, from the analyses the detector requires, and
   `coretrace_python.ir.defuse.readers(function, uses, value)` gives where a value is read,
   with what reads it.
+- Plugin API, additive: `coretrace_python.ir.defuse.may_reach(function, start, end,
+  avoiding)` tells whether one point of a function may run after another, loops and
+  exception edges included, unless a redefinition runs in between.
+- IR, additive: `BuildString.spec_of`, and `FormattedString.spec_of` in the HIR, give for
+  each part of an f-string the index of the part whose format specification holds it.
 
 ### Secrets
 
@@ -22,6 +27,43 @@
   use is to read a property of the algorithm, `digest_size`, `block_size` or `name`, such
   as the length of a salt. A hash of data, or an empty one updated, digested, returned or
   passed on, is still reported.
+- `unsafe-archive-extraction` no longer reports a `zipfile` extraction into a directory
+  the function has just created, `tempfile.mkdtemp()` or a `tempfile.TemporaryDirectory()`,
+  or a new path below one built from constant components, when nothing may have reached
+  that directory before: CPython drops `..` components and absolute prefixes and writes a
+  link member as a plain file. Before the extraction, the function may build paths there,
+  create directories and write and read regular files there (`open`, `os.makedirs`,
+  pathlib methods such as `write_bytes`), open a `ZipFile` there and extract ZIP archives
+  into it, as long as it hands the path to no code of the program: `d + x`,
+  `Path(d) / x`, `x / d`, `os.path.join(d, x)`, `f"{x:{d}}"`, `open(..., opener=x)` and
+  `mkdtemp(prefix=x)` call methods of `x` with the path, so they keep the extraction
+  reported unless `x` is a constant, an f-string or a name an archive decoded from its
+  file, the program writing and renaming none of its members. Any other use that may run
+  before the extraction, such as passing the directory, a file or an archive opened there
+  to a function, keeps it reported, since it may have made a link there. So does any
+  other destination, with a message naming the link it may follow. `tarfile` without a
+  `filter` and `shutil.unpack_archive` are reported as before.
+- `unsafe-archive-extraction` counts a name an archive decoded from its file as a value
+  of a built-in type when the program only consults the archive's member objects: lists
+  them with `infolist()`, looks one up with `getinfo()`, reads their attributes, asks
+  `is_dir()` or hands them to the archive's `read` and `extract`. Renaming a member,
+  appending one to the list or passing one to a function still makes its names unknown.
+- `unsafe-archive-extraction` also lets a function, before extracting into a directory it
+  has just created, read a file there line by line, number it with `fileno`, change
+  permissions below the directory or keep the directory private, copy a regular file
+  there with `shutil.copy`, and join to it a module-level name bound once to a string.
+  The source of `shutil.copy` must be of a built-in type, since `os.path.basename` hands
+  it the destination. `shutil.copy(..., follow_symlinks=False)`, which copies a link as a
+  link, and a mode letting the group or others search the directory itself keep the
+  extraction reported: searching it reaches the directories below, which the extraction
+  creates under the process umask. A mode letting them only read or write it, such as
+  `0o744`, does not.
+- `unsafe-archive-extraction` counts a parameter of a function defined with `def` inside
+  another function as a value of a built-in type when every call of it passes one, by
+  position, by keyword or as a constant default: the calls of its enclosing function and
+  of the closures that capture its name, recursion included. A module-level function, or
+  one that is decorated, handed on or captured under another name, may be called from
+  elsewhere, so its parameters stay of unknown type.
 
 ## 0.25.0 (2026-11-01)
 
