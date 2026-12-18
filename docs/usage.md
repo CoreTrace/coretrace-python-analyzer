@@ -49,6 +49,7 @@ coretrace-python-analyzer [--check | --emit-ir [--ssa]] [options] [path]
 | `--no-bundled-plugins` | Do not load the plugins shipped with the package. |
 | `--cache DIR` | Keep per-module results under `DIR` and reuse them for unchanged modules. |
 | `-j N`, `--jobs N` | Analyse independent modules in `N` processes, `0` for one per available core. Default: `1`. |
+| `--analysis-world {open,closed}` | Who may call the project's functions: `open`, the default, any code, as for a library; `closed`, only the project's own code and the entry points the analyzer finds, as for an application. |
 | `--sbom PATH` | Write a CycloneDX bill of materials of the dependencies to `PATH`. |
 | `--vex PATH` | Write an OpenVEX document to `PATH`: whether each advisory affecting a requirement affects the project. |
 | `--advisories FILE` | Read a local advisory file in addition to `advisories.json` at the root. Repeatable. |
@@ -62,7 +63,7 @@ coretrace-python-analyzer [--check | --emit-ir [--ssa]] [options] [path]
 | `--ssa` | With `--emit-ir`, print the static single assignment form. |
 | `--help` | Show the options and exit. |
 
-`--cache`, `--jobs`, `--sbom`, `--vex`, `--advisories` and `--policy` apply to a directory check.
+`--cache`, `--jobs`, `--analysis-world`, `--sbom`, `--vex`, `--advisories` and `--policy` apply to a directory check.
 
 ## What is analysed
 
@@ -110,6 +111,32 @@ tool opens the paths it is given, a command or a path built from the environment
 operator's own doing, and a path read from a local process is not a traversal, so those
 sources do not carry the corresponding kinds; a downloaded script piped into a shell
 stays a command injection.
+
+### Who calls the project's functions
+
+Some findings hold only for some values of a parameter: an `unsafe-archive-extraction`
+that joins a parameter to a fresh directory is safe when the parameter is a string, not
+when it is an object whose methods receive the path. The analyzer establishes, for each
+parameter of the project, the constants every call passes, through keywords, defaults,
+callers' own parameters and recursion, and withdraws such a finding when every call
+passes one. That needs every call to be known, which `--analysis-world` declares:
+
+- `open`, the default, as for a library: any code may import the project's module-level
+  functions and call them with anything, so only a function nested in another and
+  called there directly has its calls known;
+- `closed`, as for an application: the project is the whole program. Its functions are
+  called by its own code, and from outside only through the entry points the analyzer
+  finds: framework handlers, the console scripts and entry points `pyproject.toml` and
+  `setup.cfg` declare, and functions named in strings (`"app.cli:main"`).
+
+Even in a closed world, the calls of a function stay unknown, and its findings stay
+reported, when it is a method, a lambda, decorated, redefined, never called, handed on
+(passed, returned, stored, read in a default value or a decorator), when its module is
+handed on, star-imported or reads its own namespace (`globals()`), when the project runs
+text or imports a computed name (`eval`, `importlib.import_module(name)`), or when a file
+of the project cannot be analysed. Declaring a library closed may withdraw findings that
+a caller outside it could make true. The world is not part of the cache key: switching it
+analyses no module again.
 
 ## Rules
 
@@ -253,7 +280,7 @@ reads no template.
 | `missing-timeout` | A Requests or httpx call without a `timeout`. |
 | `insecure-tls` | `verify=False` on a Requests or httpx call, or `ssl._create_unverified_context()`. |
 | `unsafe-xml` | An XML parser of the standard library or of lxml, reported for what it risks; `defusedxml` is the safe replacement. The standard library's parsers run on Expat, which reads no local file but expands the entities a document declares: a crafted document can exhaust memory with Expat older than 2.7.2, which depends on the Python build at run time (`pyexpat.EXPAT_VERSION`). lxml resolves external entities by default before 5.0, and in `iterparse` and `ETCompatXMLParser` before 6.1 (CVE-2026-41066), which lets a crafted document read local files; `resolve_entities=True` does so whatever the version, and `'internal'` keeps external entities out only from lxml 5.0 on, an earlier lxml reading the string as true; a parser given `resolve_entities=False` is not reported. XML content the project wrote itself, a string constant or a module-level string bound once passed to a function that parses its argument as the document (`fromstring`, `parseString`, `XML`), is reported at low confidence; a constant path keeps its confidence, since whoever can write the file chooses the document. |
-| `unsafe-archive-extraction` | `tarfile` extraction without a member `filter`, `shutil.unpack_archive`, or `zipfile` extraction into a directory that may hold links: not a directory the function has just created with `tempfile.mkdtemp()` or `TemporaryDirectory()`, or a new path below one, that nothing reached before the extraction. Building paths there with `os.path.join`, `pathlib`, `+`, `/` or an f-string, creating directories and regular files there and writing or reading them (`open`, `os.makedirs`, `os.path.exists`, `Path.write_bytes`, `Path.read_text`, `Path.mkdir`, `Path.open` and the like), opening a `ZipFile` there and extracting ZIP archives into it reach nothing, as long as they hand the path to no code of the program: the other operands of a path construction, `open`'s `opener` and the arguments of `mkdtemp` must be of a built-in type (a constant, an f-string, a name an archive decoded from its file, when the program neither writes nor renames its members), or their `__radd__`, `__truediv__`, `__format__` or the opener would receive the path and could make a link there. A name an archive decoded counts too when the program only consults its member objects (`infolist()`, `getinfo()`, their attributes, `is_dir()`), and so does a module-level name bound once to a string. So does a parameter of a function defined with `def` inside another function, not decorated, when every call of it passes such a value, by position, by keyword or as a constant default: the calls its enclosing function makes, and those of the closures that capture its name, recursion included. A function that may be called from elsewhere, because it is defined at module level, decorated, handed on or captured under another name, keeps its parameters of unknown type. A file there may also be read line by line or numbered with `fileno`, permissions changed below the directory or set so that neither the group nor others may search it, and a regular file copied there with `shutil.copy` from a source of a built-in type, which `shutil.copy` would hand the path to through `os.path.basename`. `shutil.copy(..., follow_symlinks=False)` copies a link as a link, and a mode that lets the group or others search the directory itself (`0o755`, `0o711`) lets them reach the directories below, which the extraction creates under the process umask, writable by them under `0o002` or `0`: both keep the extraction reported. Reading or writing it without searching it (`0o744`, `0o722`) reaches nothing. |
+| `unsafe-archive-extraction` | `tarfile` extraction without a member `filter`, `shutil.unpack_archive`, or `zipfile` extraction into a directory that may hold links: not a directory the function has just created with `tempfile.mkdtemp()` or `TemporaryDirectory()`, or a new path below one, that nothing reached before the extraction. Building paths there with `os.path.join`, `pathlib`, `+`, `/` or an f-string, creating directories and regular files there and writing or reading them (`open`, `os.makedirs`, `os.path.exists`, `Path.write_bytes`, `Path.read_text`, `Path.mkdir`, `Path.open` and the like), opening a `ZipFile` there and extracting ZIP archives into it reach nothing, as long as they hand the path to no code of the program: the other operands of a path construction, `open`'s `opener` and the arguments of `mkdtemp` must be of a built-in type (a constant, an f-string, a name an archive decoded from its file, when the program neither writes nor renames its members), or their `__radd__`, `__truediv__`, `__format__` or the opener would receive the path and could make a link there. A name an archive decoded counts too when the program only consults its member objects (`infolist()`, `getinfo()`, their attributes, `is_dir()`), and so does a module-level name bound once to a string. So does a parameter of a function defined with `def` inside another function, not decorated, when every call of it passes such a value, by position, by keyword or as a constant default: the calls its enclosing function makes, and those of the closures that capture its name, recursion included. A function that may be called from elsewhere, because it is defined at module level, decorated, handed on or captured under another name, keeps its parameters of unknown type; in a closed world (see [Who calls the project's functions](#who-calls-the-projects-functions)), an extraction that only such parameters keep reported is withdrawn when every call of a module-level function passes each of them a constant. A file there may also be read line by line or numbered with `fileno`, permissions changed below the directory or set so that neither the group nor others may search it, and a regular file copied there with `shutil.copy` from a source of a built-in type, which `shutil.copy` would hand the path to through `os.path.basename`. `shutil.copy(..., follow_symlinks=False)` copies a link as a link, and a mode that lets the group or others search the directory itself (`0o755`, `0o711`) lets them reach the directories below, which the extraction creates under the process umask, writable by them under `0o002` or `0`: both keep the extraction reported. Reading or writing it without searching it (`0o744`, `0o722`) reaches nothing. |
 | `insecure-temp-file` | `tempfile.mktemp`, which names a file without creating it. |
 | `weak-random` | A `random` function whose result is assigned to a credential-like name, or produced by a function named like one. Medium confidence. |
 

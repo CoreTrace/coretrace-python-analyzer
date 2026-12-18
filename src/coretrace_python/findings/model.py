@@ -54,6 +54,15 @@ class RelatedLocation:
 
 
 @dataclass(frozen=True)
+class ConstantParameter:
+    """That every call of the function defined at ``function`` passes a constant of a
+    built-in type as its parameter ``index``, counted in the order of its definition."""
+
+    function: SourceSpan
+    index: int
+
+
+@dataclass(frozen=True)
 class Finding:
     rule_id: str
     message: str
@@ -64,6 +73,10 @@ class Finding:
     function: str | None = None
     metadata: Mapping[str, str] = field(default_factory=_no_metadata)
     related: tuple[RelatedLocation, ...] = ()
+    # What withdraws the finding once the project establishes all of it: the rule judged
+    # the code safe if these parameters only ever receive constants. Evidence for the
+    # engine, which reports and baselines leave out.
+    unless: tuple[ConstantParameter, ...] = ()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "metadata", MappingProxyType(dict(self.metadata)))

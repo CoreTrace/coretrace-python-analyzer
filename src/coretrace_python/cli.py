@@ -27,6 +27,7 @@ from coretrace_python.findings.baseline import (
     ensure_recordable,
 )
 from coretrace_python.frontend import HIRBuildError, ParseError, build_hir
+from coretrace_python.interprocedural import AnalysisWorld
 from coretrace_python.ir.lowering import LoweringError, lower_module
 from coretrace_python.ir.printer import format_module
 from coretrace_python.plugins import IncompatiblePluginError, ManifestError
@@ -116,6 +117,15 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="N",
         help="with --check on a directory, analyse independent modules in N processes, "
         "0 for one per available core; default: 1",
+    )
+    parser.add_argument(
+        "--analysis-world",
+        choices=[world.value for world in AnalysisWorld],
+        default=None,
+        metavar="WORLD",
+        help="with --check on a directory, who may call the project's functions: open, the "
+        "default, any code, as for a library; closed, only the project's own code and the "
+        "entry points the analyzer finds, as for an application",
     )
     parser.add_argument(
         "--sbom",
@@ -216,6 +226,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.jobs is not None and not (args.check and args.path.is_dir()):
         print("error: --jobs only applies to --check on a directory", file=sys.stderr)
         return EXIT_ERROR
+    if args.analysis_world is not None and not (args.check and args.path.is_dir()):
+        print("error: --analysis-world only applies to --check on a directory", file=sys.stderr)
+        return EXIT_ERROR
     if args.jobs is not None and args.jobs < 0:
         print("error: --jobs must be 0 (one per available core) or more", file=sys.stderr)
         return EXIT_ERROR
@@ -275,6 +288,7 @@ def main(argv: list[str] | None = None) -> int:
                     jobs=_processes(args.jobs),
                     advisory_files=args.advisories,
                     policy_file=args.policy,
+                    world=AnalysisWorld(args.analysis_world or AnalysisWorld.OPEN.value),
                 )
                 findings = analysis.findings
                 coverage = analysis.coverage

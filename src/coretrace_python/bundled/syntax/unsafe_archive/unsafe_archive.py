@@ -15,7 +15,13 @@ make no link and keep the directory private, and ZIP extractions, which make no 
 either. A value is plain when it is of a built-in type, items included: an operator, a
 join, ``mkdtemp`` or an argument an operation hands the path to would otherwise run
 code of the program with the path. Any other extraction is reported.
-``shutil.unpack_archive`` is reported, since it may unpack a tar archive."""
+``shutil.unpack_archive`` is reported, since it may unpack a tar archive.
+
+A parameter is plain when every call of its function passes a plain value. The calls of
+a function nested in another are in this module; those of any other function may come
+from elsewhere, so an extraction safe only if such parameters are plain is reported
+``unless`` every call passes each of them a constant, which the engine checks once the
+whole project is analysed (``Finding.unless``)."""
 
 from __future__ import annotations
 
@@ -27,7 +33,7 @@ from typing import ClassVar
 
 from coretrace_python.abstract.strings import ModuleStringsAnalysis
 from coretrace_python.analysis import AnyAnalysis
-from coretrace_python.findings import RuleDescription, Severity
+from coretrace_python.findings import ConstantParameter, RuleDescription, Severity
 from coretrace_python.hir import nodes
 from coretrace_python.interprocedural import CallGraph, CallGraphAnalysis
 from coretrace_python.ir.defuse import DefUse, DefUseAnalysis, Use, may_reach, readers
@@ -263,6 +269,25 @@ class UnsafeArchivePlugin(SymbolCallDetector):
         root = flow.fresh_root(_destination(call, position))
         return root is None or flow.reached_before(call, root)
 
+    def unless(
+        self, ctx: PluginContext, function: nodes.Function, call: Call, symbol: SymbolId
+    ) -> tuple[ConstantParameter, ...]:
+        """The parameters whose calls this module cannot see and which the extraction is
+        safe only if they are plain: judged again assuming they are, the call is left out."""
+
+        position = _ZIP_DESTINATIONS.get(symbol)
+        if position is None:
+            return ()
+        assumed: dict[ConstantParameter, None] = {}
+        module = _Module(
+            ctx, ctx.get(CallGraphAnalysis), ctx.get(ScopeAnalysis), ctx.get(ModuleStringsAnalysis), assumed=assumed
+        )
+        flow = module.flow(module.graph.name_of(function))
+        root = flow.fresh_root(_destination(call, position))
+        if root is None or flow.reached_before(call, root):
+            return ()
+        return tuple(assumed)
+
     def describe(
         self, ctx: PluginContext, call: Call, symbol: SymbolId, defs: Mapping[Value, Instruction]
     ) -> CallReport:
@@ -340,6 +365,9 @@ class _Module:
     flows: dict[str, _Flow] = field(default_factory=dict)
     # The parameters whose plainness is being decided, which recursion meets again.
     deciding: set[tuple[str, int]] = field(default_factory=set)
+    # When given, the parameters whose calls are not all in this module count as plain,
+    # and are gathered here, in the order they are met.
+    assumed: dict[ConstantParameter, None] | None = None
 
     def flow(self, name: str) -> _Flow:
         found = self.flows.get(name)
@@ -360,15 +388,21 @@ class _Module:
     def parameter_plain(self, name: str, index: int) -> bool:
         """Whether every call of the function ``name`` passes a plain value as its
         parameter ``index``. A parameter already being decided counts as plain:
-        recursion passes on only the values the other calls bring."""
+        recursion passes on only the values the other calls bring. With ``assumed``
+        given, so does a parameter whose calls this module cannot see, gathered there."""
 
         key = (name, index)
         if key in self.deciding:
             return True
         function = self.graph.definitions[name]
-        calls = self.calls(function)
-        if calls is None or index >= len(function.parameters):
+        if index >= len(function.parameters):
             return False
+        calls = self.calls(function)
+        if calls is None:
+            if self.assumed is None or function.parameters[index].kind not in ("positional", "keyword"):
+                return False
+            self.assumed[ConstantParameter(function.span, index)] = None
+            return True
         self.deciding.add(key)
         try:
             return all(flow.passes_plain(call, function.parameters, index) for flow, call in calls)

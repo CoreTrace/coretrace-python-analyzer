@@ -78,13 +78,17 @@ from coretrace_python.findings.suppressions import partition
 from coretrace_python.frontend import HIRBuildError, ParseError, build_hir
 from coretrace_python.hir import HIR_SCHEMA_VERSION, nodes
 from coretrace_python.interprocedural import (
+    AnalysisWorld,
+    CallArgumentsAnalysis,
     CallGraph,
     CallGraphAnalysis,
     CallSite,
     ClearingAnalysis,
     FunctionSummary,
+    ModuleCalls,
     ModuleFunction,
     ModuleGraph,
+    ParameterFacts,
     ProjectSummaries,
     SignaturesAnalysis,
     SummaryAnalysis,
@@ -93,9 +97,11 @@ from coretrace_python.interprocedural import (
     TemplateCalls,
     TemplateCallsAnalysis,
     build_module_graph,
+    declared_entry_points,
     discover_sources,
     import_names,
     name_modules,
+    parameter_facts,
     project_symbol,
     starting_summaries,
 )
@@ -214,6 +220,7 @@ ALL_ANALYSES: tuple[AnyAnalysis, ...] = (
     ClearingAnalysis,
     TemplateCallsAnalysis,
     SignaturesAnalysis,
+    CallArgumentsAnalysis,
 )
 
 
@@ -289,6 +296,10 @@ class ProjectAnalysis:
     components: tuple[Component, ...] = ()
     # What each rule of the check detects, for its report.
     rules: Mapping[str, RuleDescription] = field(default_factory=_no_rules)
+    # What every call of each function of the project passes to its parameters.
+    parameter_facts: ParameterFacts = field(default_factory=ParameterFacts)
+    # Findings the parameter facts withdrew, every condition they carry established.
+    withdrawn: tuple[Finding, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -438,6 +449,7 @@ def analyze_project(
     jobs: int = 1,
     advisory_files: Sequence[Path] = (),
     policy_file: Path | None = None,
+    world: AnalysisWorld = AnalysisWorld.OPEN,
 ) -> ProjectAnalysis:
     """Analyse every Python file under ``root`` with a shared summary index (§21) and the
     dependency graph of its manifests (§26). ``plugins`` adds plugin instances to the
@@ -446,7 +458,9 @@ def analyze_project(
     strongly connected components of the module graph, imports first; with ``jobs``
     above one the components of a wave are analysed in that many processes (§29).
     ``advisory_files`` add to the ``advisories.json`` at ``root``; ``policy_file``
-    replaces the ``coretrace-policy.toml`` there.
+    replaces the ``coretrace-policy.toml`` there. Once every module is analysed, the
+    facts of the project's parameters are established in ``world``: who may call its
+    functions besides its own code.
 
     Every module is known by the name ``name_modules`` gives its file: its import name,
     or its path from the root when another file has that import name. Such files carry
@@ -464,7 +478,7 @@ def analyze_project(
     findings: list[Finding] = []
     dependencies = resolve_dependencies(root, sources)
     for error in dependencies.errors:
-        findings.append(_note("syntax-error", error, sources.add_source(error.split(":")[0], ""), 1))
+        findings.append(_note("syntax-error", error, _registered(sources, error.split(":")[0]), 1))
     advisory_paths = _advisory_paths(root, advisory_files)
     file_advisories: list[tuple[Path, tuple[Advisory, ...]]] = []
     for path in advisory_paths:
@@ -642,6 +656,11 @@ def analyze_project(
             spooled.cleanup()
 
     index = _index(results, {name: (name,) for name in results})
+    known_names = {name: set(_names_of(files[name])) for name in analysable}
+    for name in analysable:
+        for import_name, module in graph.resolved(name).items():
+            if module in known_names:
+                known_names[module].add(import_name)
     call_graphs: dict[str, CallGraph] = {}
     functions: dict[str, tuple[ModuleFunction, ...]] = {}
     for name in sorted(analysable):
@@ -665,12 +684,33 @@ def analyze_project(
             frozenset(),
             reads={f: tuple(r) for f, r in reads.items()},
         )
+    entry_symbols, unreadable_packaging = declared_entry_points(root)
+    facts = parameter_facts(
+        world,
+        {
+            name: ModuleCalls(
+                tuple(sorted(known_names[name])),
+                modules[name],
+                analysable[name].get(ScopeAnalysis),
+                imports[name],
+                results[name].functions,
+                call_graphs[name],
+                results[name].arguments,
+            )
+            for name in sorted(analysable)
+        },
+        sorted(
+            [*(_located(Path(c.path), root) for c in coverage if c.status in ("unreadable", "syntax-error")), *unreadable_packaging]
+        ),
+        entry_symbols,
+    )
     context = ProjectContext(
-        graph, dependencies, advisories, analysable, call_graphs, policy, root, functions, templates
+        graph, dependencies, advisories, analysable, call_graphs, policy, root, functions, templates, facts
     )
     for plugin in all_plugins:
         if isinstance(plugin, ProjectPlugin):
             findings.extend(plugin.analyze_project(context))
+    findings, withdrawn = _withdraw(findings, facts)
     # The context comes first, so that a refiner can read it.
     findings = [_situated(finding, path_in_project(finding.span.source_id, root)) for finding in findings]
     for plugin in all_plugins:
@@ -695,6 +735,8 @@ def analyze_project(
         accepted,
         components,
         rule_descriptions(all_plugins),
+        facts,
+        withdrawn,
     )
 
 
@@ -1175,6 +1217,7 @@ def _analyse_module(
         tuple(site for function in graph.functions for site in graph.sites(function)),
         (*findings, *correlated),
         tuple(read for function in graph.functions for read in graph.reads(function)),
+        manager.get(CallArgumentsAnalysis),
     )
 
 
@@ -1210,6 +1253,28 @@ def _check_module(
             supported.append(function)
     findings = run_plugins(manager, plugins, tuple(supported), root)
     return (*findings, *notes), tuple(supported)
+
+
+def _withdraw(findings: Sequence[Finding], facts: ParameterFacts) -> tuple[list[Finding], tuple[Finding, ...]]:
+    """The findings kept, and those withdrawn because the parameter facts establish
+    every condition they carry (``Finding.unless``)."""
+
+    kept: list[Finding] = []
+    withdrawn: list[Finding] = []
+    for finding in findings:
+        established = finding.unless and all(facts.fact(c.function, c.index) is not None for c in finding.unless)
+        (withdrawn if established else kept).append(finding)
+    return kept, tuple(withdrawn)
+
+
+def _registered(sources: SourceManager, path: str) -> SourceFile:
+    """The source ``path`` names: the one already read, as a dependency file that did not
+    parse is, else an empty one to place a note on."""
+
+    try:
+        return sources.get(SourceId(path))
+    except KeyError:
+        return sources.add_source(path, "")
 
 
 def _note(rule_id: str, message: str, source: SourceFile, line: int) -> Finding:

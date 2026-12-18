@@ -946,6 +946,44 @@ database.py
 
 Summaries must enable whole-project analysis without retaining all PyIR in memory.
 
+## Parameter facts
+
+Some findings hold only for some values of a parameter: a ZIP extraction joins a path to
+a parameter that an object could fill. The engine establishes, for each parameter of the
+project, the constants every call passes, in three stages.
+
+```text
+stage 1, per module, in the workers, kept by the cache
+    CallArgumentsAnalysis: what each resolved call passes (a constant, a parameter of
+    the caller, or unknown), the functions and modules the module hands on, reflection
+    and dynamic code
+        ↓
+stage 2, per project, in the parent, after the last wave
+    parameter_facts: calls resolved by the names modules are imported by, then a least
+    fixpoint, a caller's parameter standing for what its own callers pass
+        ↓
+stage 3, findings
+    a finding reported unless some parameters only ever receive constants
+    (Finding.unless) is withdrawn when the facts establish all of them;
+    ProjectContext.parameter_facts serves project plugins
+```
+
+- **Worlds.** In an open world, the default, code outside the project may call any
+  module-level function, so only functions nested in another and called there directly
+  have facts. In a closed world (`--analysis-world closed`), the project is the whole
+  program, apart from its entry points: framework handlers the models declare, the
+  packaging's console scripts and plugin entry points, and functions named in strings.
+- **Unknown never proves.** A parameter has a fact only when every call of its function
+  is known: none for a method, a lambda, a decorated or redefined function, one never
+  called, one handed on (read otherwise than as the callee of a resolved call, in its
+  module or another, decorators and default values included), one whose module is handed
+  on, star-imported or reads its own namespace, any function once the project runs text
+  or imports a computed name, and, in a closed world, any module-level function once a
+  file cannot be analysed.
+- **Cache.** Stage 1 depends on its module alone and is kept under the module's key.
+  Stages 2 and 3 run again on every run from all modules, cached or not, so a change to
+  a caller re-analyses the caller alone, and changing the world re-analyses nothing.
+
 ---
 
 # 22. Heap and Aliasing

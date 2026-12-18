@@ -5,7 +5,9 @@ detector is a few class attributes on top of it, and a rule that knows more abou
 sinks refines the verdict (``judge``) or the severity too (``assess``). ``SymbolCallDetector`` reports calls
 whose callee resolves to a canonical symbol, through imports and local aliases alike,
 by reading the SSA form; a rule that tells its calls apart words each finding itself
-(``describe``).
+(``describe``), and one that judges a call safe only if some parameters of the function
+it is in only ever receive constants names them (``unless``), so that the engine
+withdraws the finding once the project establishes them.
 """
 
 from __future__ import annotations
@@ -15,7 +17,13 @@ from dataclasses import dataclass, field
 from typing import ClassVar
 
 from coretrace_python.analysis import AnyAnalysis
-from coretrace_python.findings import Confidence, Finding, RelatedLocation, Severity
+from coretrace_python.findings import (
+    Confidence,
+    ConstantParameter,
+    Finding,
+    RelatedLocation,
+    Severity,
+)
 from coretrace_python.findings.refutation import RefutationAnalysis, Status, Verdict
 from coretrace_python.hir import nodes
 from coretrace_python.interprocedural import CallGraphAnalysis
@@ -158,6 +166,16 @@ class SymbolCallDetector(Plugin):
 
         return CallReport(self.message_template.format(symbol=symbol), self.confidence)
 
+    def unless(
+        self, ctx: PluginContext, function: nodes.Function, call: Call, symbol: SymbolId
+    ) -> tuple[ConstantParameter, ...]:
+        """The parameters that withdraw the finding for ``call``, in ``function``, once
+        the project establishes that every call passes each of them a constant: none,
+        unless the rule judged the call safe on that condition. Asked only of calls the
+        detector reports."""
+
+        return ()
+
     def analyze(self, ctx: PluginContext) -> Sequence[Finding]:
         findings: list[Finding] = []
         graph = ctx.get(CallGraphAnalysis) if CallGraphAnalysis in self.requires else None
@@ -190,6 +208,7 @@ class SymbolCallDetector(Plugin):
                             span=instruction.location,
                             function=function.name,
                             metadata={"symbol": str(symbol)},
+                            unless=self.unless(ctx, function, instruction, symbol),
                         )
                     )
         return findings
