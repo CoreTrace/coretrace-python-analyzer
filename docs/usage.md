@@ -134,7 +134,9 @@ reported, when it is a method, a lambda, decorated, redefined, never called, han
 (passed, returned, stored, read in a default value or a decorator), when its module is
 handed on, star-imported or reads its own namespace (`globals()`), when the project runs
 text or imports a computed name (`eval`, `importlib.import_module(name)`), or when a file
-of the project cannot be analysed. Declaring a library closed may withdraw findings that
+of the project cannot be analysed. A `pyproject.toml` whose entry points are not tables of
+`module:attribute` names, valid TOML as it may be, counts as one: packaging refuses it, so
+it may declare anything. Declaring a library closed may withdraw findings that
 a caller outside it could make true. The world is not part of the cache key: switching it
 analyses no module again.
 
