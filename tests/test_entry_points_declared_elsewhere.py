@@ -27,7 +27,8 @@ ELSEWHERE = {
     "GUI scripts left to the backend": "[project]\nname = 'app'\ndynamic = ['version', 'gui-scripts']\n",
     "entry points left to the backend": "[project]\nname = 'app'\ndynamic = ['entry-points']\n",
     "scripts listed that the backend may add to": "[project]\nname = 'app'\ndynamic = ['scripts']\n" + SCRIPTS,
-    "a dynamic that is not an array": "[project]\nname = 'app'\ndynamic = 'scripts'\n" + SCRIPTS,
+    "a dynamic that is a string": "[project]\nname = 'app'\ndynamic = 'readme'\n" + SCRIPTS,
+    "a dynamic that is a number": "[project]\nname = 'app'\ndynamic = 1\n" + SCRIPTS,
     "script files of setuptools": "[project]\nname = 'app'\n" + SCRIPTS + "\n[tool.setuptools]\nscript-files = ['bin/tool']\n",
     "script files of hatchling": "[project]\nname = 'app'\n"
     + SCRIPTS

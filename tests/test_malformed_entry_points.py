@@ -24,6 +24,7 @@ MALFORMED = {
     "entry-point groups as an array": "[project]\nname = 'app'\nentry-points = []\n",
     "Poetry plugins as an array": "[tool.poetry]\nplugins = []\n",
     "scripts as an array": "[project]\nname = 'app'\nscripts = []\n",
+    "Poetry scripts as an array": "[tool.poetry]\nscripts = []\n",
     "a script that is a number": "[project.scripts]\napp = 1\n",
     "an entry-point group that is a number": "[project.entry-points]\nexample = 1\n",
     "a Poetry callable that is a number": "[tool.poetry.scripts]\napp = { callable = 1 }\n",
