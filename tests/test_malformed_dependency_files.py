@@ -184,3 +184,37 @@ def test_a_lock_file_without_a_package_pins_none(name: str, text: str) -> None:
     graph = read(name, text)
 
     assert (graph.names, graph.errors) == ((), ())
+
+
+MALFORMED = "\n[[package]]\nname = 1\n"
+SAFE = GOOD.replace("1.0", "2.0")
+
+
+@pytest.mark.parametrize(
+    ("files", "affected"),
+    [
+        ({"pyproject.toml": PROJECT + "dependencies = ['good>=1']\n"}, True),
+        ({"pyproject.toml": PROJECT + "dependencies = ['good>=1']\n", "uv.lock": SAFE}, False),
+        ({"pyproject.toml": PROJECT + "dependencies = ['good>=1']\n", "uv.lock": SAFE + MALFORMED}, True),
+        ({"pyproject.toml": PROJECT + "dependencies = ['good']\n", "poetry.lock": SAFE + MALFORMED}, True),
+        ({"requirements.txt": "good\n", "pyproject.toml": PROJECT + "dependencies = ['good==2.0']\n"}, False),
+        ({"requirements.txt": "good\n", "pyproject.toml": PROJECT + "dependencies = ['good==2.0', 1]\n"}, True),
+        ({"poetry.lock": SAFE + MALFORMED, "uv.lock": GOOD}, True),
+        ({"poetry.lock": GOOD, "uv.lock": SAFE + MALFORMED}, True),
+    ],
+    ids=[
+        *("a declared range", "a lock file", "a lock file its tools refuse", "a declared package beside such a lock file"),
+        *("a requirements file", "a requirements file beside a pyproject.toml packaging refuses"),
+        *("a lock file read after such a one", "a lock file read before such a one"),
+    ],
+)
+def test_a_file_its_tools_refuse_narrows_nothing_another_file_requires(
+    tmp_path: Path, files: dict[str, str], affected: bool
+) -> None:
+    advisory = {"id": "X-1", "package": "good", "vulnerable": "<2", "summary": "A flaw.", "severity": "high"}
+    for name, text in {"advisories.json": json.dumps({"schema": 1, "advisories": [advisory]}), **files}.items():
+        (tmp_path / name).write_text(text, encoding="utf-8")
+
+    analysis = engine.analyze_project(tmp_path, [engine.BUNDLED_PLUGINS])
+
+    assert [f.rule_id for f in analysis.findings if f.rule_id != "syntax-error"] == ["vulnerable-dependency"] * affected
