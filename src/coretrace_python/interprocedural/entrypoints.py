@@ -155,7 +155,8 @@ def _setup_cfg_objects(text: str) -> list[SymbolId]:
     commas on a single line. The parser drops a comment that is a line of the file; one
     that follows the equals sign of the group or a comma is left for this to drop."""
 
-    parser = configparser.ConfigParser()
+    # Nested interpolations take exponential time, so a group that holds one is not read.
+    parser = configparser.ConfigParser(interpolation=None)
     # setuptools tells groups and extras apart by case, and takes its own options in any,
     # as pbr does: every spelling counts.
     parser.optionxform = str  # type: ignore[assignment, method-assign]
@@ -170,6 +171,8 @@ def _setup_cfg_objects(text: str) -> list[SymbolId]:
         raise _UnreadDeclaration("entry points the file does not list")
     sections = [parser[name] for name in ("options.entry_points", "entry_points") if parser.has_section(name)]
     groups = [group for section in sections for group in section.values()]
+    if any("%" in group for group in groups):
+        raise _UnreadDeclaration("an interpolated group")
     entries = [entry for group in groups for entry in (group.splitlines() if "\n" in group else group.split(","))]
     lines = [line.strip() for entry in entries for line in entry.splitlines()]
     return [_object(line.partition("=")[2]) for line in lines if line and not line.startswith("#")]

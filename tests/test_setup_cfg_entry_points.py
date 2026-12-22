@@ -42,7 +42,6 @@ MAIN = {
     "a name with a space": GROUPS + "console_scripts =\n    the other = app:main\n",
     "a name with a plus sign": GROUPS + "console_scripts =\n    c++other = app:main\n",
     "a name with a colon": GROUPS + "app.plugins =\n    a:b = app:main\n",
-    "an interpolated group": GROUPS + "app.plugins = other = app:main\nconsole_scripts = %(app.plugins)s\n",
     "a global option of another kind": GROUPS + "console_scripts =\n    other = app:main\n\n[global]\nverbose = 1\n",
     "a group beside an empty one": GROUPS + "gui_scripts =\nconsole_scripts =\n    other = app:main\n",
     # setuptools tells groups and extras apart by case.
@@ -63,6 +62,8 @@ UNREADABLE = {
     "a semicolon after the equals sign": GROUPS + "console_scripts = ; The command line.\n    other = app:main\n",
     "a comma within extras on a single line": GROUPS + "console_scripts = other = app:main [a, b]\n",
     "a percent sign": SCRIPTS + "    100% = app:main\n",
+    # Interpolations nested in one another take exponential time: none is expanded.
+    "an interpolated group": GROUPS + "app.plugins = other = app:main\nconsole_scripts = %(app.plugins)s\n",
     "entries in another file": OPTIONS + "entry_points = file: entry_points.txt\n",
     "entries in another file, with a dash": OPTIONS + "entry-points = file: entry_points.txt\n",
     "entries as a text": OPTIONS + "entry_points =\n    [console_scripts]\n    other = app:main\n",
