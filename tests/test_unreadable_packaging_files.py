@@ -46,6 +46,15 @@ def test_a_file_in_another_encoding_is_unreadable(tmp_path: Path, name: str) -> 
     assert declared_entry_points(tmp_path) == ((), (name,))
 
 
+# uv skips the mark in a ``pyproject.toml``; the other tools refuse the file.
+@pytest.mark.parametrize("name", VALID)
+def test_a_file_that_starts_with_a_byte_order_mark_is_read(tmp_path: Path, name: str) -> None:
+    for each, text in VALID.items():
+        (tmp_path / each).write_text(text, encoding="utf-8-sig" if each == name else "utf-8")
+
+    assert declared_entry_points(tmp_path) == (tuple(DECLARED.values()), ())
+
+
 @needs_permissions
 @pytest.mark.parametrize("name", VALID)
 def test_a_link_that_cannot_be_followed_is_unreadable(tmp_path: Path, name: str) -> None:
