@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import configparser
 import re
+import stat
 import tomllib
 import unicodedata
 from collections.abc import Mapping
@@ -219,11 +220,14 @@ def declared_entry_points(root: Path) -> tuple[tuple[SymbolId, ...], tuple[str, 
     readers = {"pyproject.toml": _pyproject_objects, "hatch.toml": _hatch_objects, "setup.cfg": _setup_cfg_objects}
     for name, objects in readers.items():
         path = root / name
-        if path.is_file():
-            try:
+        try:
+            # ``is_file`` says no, or raises, for a link that leads where it cannot look.
+            if stat.S_ISREG(path.stat().st_mode):
                 declared.update(objects(path.read_text(encoding="utf-8")))
-            # A ``ValueError`` is text that is not UTF-8, not TOML or in no format above, or
-            # an integer of too many digits; tables nested too deep exhaust the stack.
-            except (OSError, ValueError, RecursionError, configparser.Error):
-                unreadable.append(name)
+        except FileNotFoundError:
+            continue
+        # A ``ValueError`` is text that is not UTF-8, not TOML or in no format above, or an
+        # integer of too many digits; tables nested too deep exhaust the stack.
+        except (OSError, ValueError, RecursionError, configparser.Error):
+            unreadable.append(name)
     return tuple(sorted(declared, key=str)), tuple(unreadable)
