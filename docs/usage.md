@@ -131,12 +131,12 @@ passes one. That needs every call to be known, which `--analysis-world` declares
 
 Even in a closed world, the calls of a function stay unknown, and its findings stay
 reported, when it is a method, a lambda, decorated, redefined, never called, handed on
-(passed, returned, stored, read in a default value or a decorator), when its module is
-handed on, star-imported or reads its own namespace (`globals()`), when the project runs
-text or imports a computed name (`eval`, `importlib.import_module(name)`), or when a file
-of the project cannot be analysed. Declaring a library closed may withdraw findings that
-a caller outside it could make true. The world is not part of the cache key: switching it
-analyses no module again.
+(passed, returned, stored, read in a default value or a decorator), when its module or one
+that imports it by name is handed on, when its module is star-imported or reads its own
+namespace (`globals()`), when the project runs text or imports a computed name (`eval`,
+`importlib.import_module(name)`), or when a file of the project cannot be analysed.
+Declaring a library closed may withdraw findings that a caller outside it could make true.
+The world is not part of the cache key: switching it analyses no module again.
 
 The entry points are those of the `pyproject.toml` and the `setup.cfg` in the directory
 given to `--check`, each section in the format the packaging tools give it:
@@ -157,8 +157,9 @@ declare another, when a group of `setup.cfg` holds a percent sign, as an interpo
 not read them: `scripts`, `gui-scripts` or `entry-points` among the `dynamic` fields,
 `entry_points` in the `[options]` of `setup.cfg`, or the script files of setuptools,
 hatchling (in `hatch.toml` too), pdm, uv, Poetry (`type = "file"`) and pbr. An
-entry point of a package the analyzer does not find leaves every call unknown too: it may
-be a function of the project under another name, as in a package without an `__init__.py`.
+entry point the analyzer does not find in the project leaves every call unknown too: it may
+be a function it knows by another name, as in a package without an `__init__.py`, or lie in a
+file it does not read.
 
 Nothing else outside the project's Python files is looked at. Keep the open world when one
 of these calls the project:

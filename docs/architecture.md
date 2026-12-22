@@ -976,12 +976,13 @@ stage 3, findings
 - **Unknown never proves.** A parameter has a fact only when every call of its function
   is known: none for a method, a lambda, a decorated or redefined function, one never
   called, one handed on (read otherwise than as the callee of a resolved call, in its
-  module or another, decorators and default values included), one whose module is handed
-  on, star-imported or reads its own namespace, any function once the project runs text
-  or imports a computed name, and, in a closed world, any module-level function once a
-  file cannot be analysed, an entry point names nothing the engine knows or a packaging
-  file cannot be read in full: each section has its own format, and an entry in no format,
-  or declared elsewhere, leaves the whole file unread (`interprocedural/entrypoints.py`).
+  module or another, decorators and default values included), one whose module, or one
+  that imports it by name, is handed on, one whose module is star-imported or reads its
+  own namespace, any function once the project runs text or imports a computed name, and,
+  in a closed world, any module-level function once a file cannot be analysed, an entry
+  point names nothing the engine knows or a packaging file cannot be read in full: each
+  section has its own format, and an entry in no format, or declared elsewhere, leaves the
+  whole file unread (`interprocedural/entrypoints.py`).
 - **Cache.** Stage 1 depends on its module alone and is kept under the module's key.
   Stages 2 and 3 run again on every run from all modules, cached or not, so a change to
   a caller re-analyses the caller alone, and changing the world re-analyses nothing.

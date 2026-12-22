@@ -102,8 +102,9 @@
   code and the entry points the analyzer finds (framework handlers, console scripts and
   entry points `pyproject.toml` and `setup.cfg` declare, functions named in strings).
   Methods, lambdas, decorated, redefined and never called functions, functions handed on,
-  modules handed on, star-imported or reading their own namespace, dynamic code and files
-  that cannot be analysed leave the calls unknown, and nothing is established for them.
+  modules handed on, with the functions they import, star-imported or reading their own
+  namespace, dynamic code and files that cannot be analysed leave the calls unknown, and
+  nothing is established for them.
 - The entry points a closed world counts are read from `pyproject.toml` and `setup.cfg` in
   the format packaging tools give each section: a string for `[project]`, for plugins and
   for flit, a string or a `callable` or `reference` table for a Poetry script, `name =
@@ -112,7 +113,7 @@
   an entry in no such format, `other = {}` included, or with entry points or script files
   declared where they are not read (`dynamic`, `file:`, `script-files`, `hatch.toml`)
   counts as a file that cannot be analysed, since it may name any function. So may an
-  entry point of a package the analyzer does not find.
+  entry point the analyzer does not find in the project.
 
 ### Dependencies
 
