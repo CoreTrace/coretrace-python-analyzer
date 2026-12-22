@@ -503,7 +503,7 @@ def analyze_project(
             findings.append(_note("syntax-error", str(error), sources.add_source(str(path), ""), 1))
     policy = Policy()
     policy_path = policy_file if policy_file is not None else root / POLICY_FILE
-    if holds_file(policy_path):
+    if policy_file is not None or holds_file(policy_path):
         try:
             policy = load_policy(policy_path)
         except AdvisoryFileError as error:
