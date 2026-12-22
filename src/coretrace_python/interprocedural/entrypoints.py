@@ -132,8 +132,17 @@ def _setup_cfg_objects(text: str) -> list[SymbolId]:
     that follows the equals sign of the group or a comma is left for this to drop."""
 
     parser = configparser.ConfigParser()
+    # setuptools tells groups and extras apart by case, and takes its own options in any,
+    # as pbr does: every spelling counts.
+    parser.optionxform = str  # type: ignore[assignment, method-assign]
     parser.read_string(text)
-    if any(parser.get(section, option, fallback="").strip() for section, option in _SETUP_CFG_ELSEWHERE):
+    if any(
+        parser.get(section, option).strip()
+        for section, elsewhere in _SETUP_CFG_ELSEWHERE
+        if parser.has_section(section)
+        for option in parser.options(section)
+        if option.lower() == elsewhere
+    ):
         raise _UnreadDeclaration("entry points the file does not list")
     sections = [parser[name] for name in ("options.entry_points", "entry_points") if parser.has_section(name)]
     groups = [group for section in sections for group in section.values()]
