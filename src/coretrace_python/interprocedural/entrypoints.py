@@ -140,6 +140,10 @@ def _pyproject_objects(text: str) -> list[SymbolId]:
     entries = [entry for table in tables for entry in _entries(table)]
     for group in _entries(_at(data, "tool", "flit", "entrypoints")):
         entries.extend(_flit_entries(group))
+    build = _table(_at(data, "build-system"))
+    # With a path, the backend is a module of the project, and pip calls its functions.
+    if "backend-path" in build:
+        entries.append(build.get("build-backend"))
     # Poetry's own scripts alone may be tables.
     entries.extend(_poetry_script(entry) for entry in _entries(_at(data, "tool", "poetry", "scripts")))
     return [_object(entry) for entry in entries]
@@ -204,11 +208,11 @@ def declared_entry_points(root: Path) -> tuple[tuple[SymbolId, ...], tuple[str, 
     """The objects the packaging at ``root`` declares as entry points, which the
     interpreter or a host application calls (``pyproject.toml``: ``[project.scripts]``,
     ``[project.gui-scripts]``, ``[project.entry-points]``, Poetry's ``scripts`` and
-    ``plugins``, flit's ``scripts`` and ``entrypoints``; ``setup.cfg``:
-    ``[options.entry_points]``, pbr's ``[entry_points]``), and the packaging files that
-    could not be read in full, which may declare any. A file is read in full or not at
-    all: what packaging refuses, or takes from elsewhere, says nothing of what may call
-    the project, the entries beside it included."""
+    ``plugins``, flit's ``scripts`` and ``entrypoints``, a build backend of the project;
+    ``setup.cfg``: ``[options.entry_points]``, pbr's ``[entry_points]``), and the
+    packaging files that could not be read in full, which may declare any. A file is read
+    in full or not at all: what packaging refuses, or takes from elsewhere, says nothing
+    of what may call the project, the entries beside it included."""
 
     declared: set[SymbolId] = set()
     unreadable: list[str] = []
