@@ -205,14 +205,14 @@ def _setup_cfg_objects(text: str) -> list[SymbolId]:
         if option.lower().replace("-", "_") == elsewhere
     ):
         raise _UnreadDeclaration("entry points the file does not list")
-    setuptools, pbr = (
-        list(parser[section].values()) if parser.has_section(section) else []
-        for section in ("options.entry_points", "entry_points")
-    )
-    if any("%" in group for group in setuptools + pbr):
-        raise _UnreadDeclaration("an interpolated group")
-    texts = pbr + [text for group in setuptools for text in ([group] if "\n" in group else group.split(","))]
-    lines = [line.strip() for text in texts for line in text.splitlines()]
+    lines: list[str] = []
+    for section in ("options.entry_points", "entry_points"):
+        for group in parser[section].values() if parser.has_section(section) else ():
+            if "%" in group:
+                raise _UnreadDeclaration("an interpolated group")
+            if section == "options.entry_points" and "\n" not in group:
+                group = group.replace(",", "\n")
+            lines.extend(map(str.strip, group.splitlines()))
     return [_object(line.partition("=")[2]) for line in lines if line and not line.startswith("#")]
 
 
