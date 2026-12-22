@@ -481,12 +481,20 @@ def _table(value: object) -> Mapping[str, object]:
     return value
 
 
-def _reference(value: object) -> str:
-    """``value``, a string: how an entry names an object."""
+# An object reference, as the packaging writes one: ``module[:attribute] [extras]``, of
+# which every part is an identifier.
+_PARTS = r"[^\W\d]\w*(?:\.[^\W\d]\w*)*"
+_OBJECT_REFERENCE = re.compile(rf"\s*({_PARTS})\s*(?::\s*({_PARTS})\s*)?(?:\[[^\[\]]*\]\s*)?")
 
-    if not isinstance(value, str):
-        raise _MalformedDeclaration(f"expected an object reference, got {type(value).__name__}")
-    return value
+
+def _object(reference: object) -> SymbolId:
+    """The object, or the module alone, that an entry names by an object reference."""
+
+    match = _OBJECT_REFERENCE.fullmatch(reference) if isinstance(reference, str) else None
+    if match is None:
+        raise _MalformedDeclaration(f"not an object reference: {reference!r}")
+    module, attribute = match.groups()
+    return module_symbol(module) if attribute is None else project_symbol(module, attribute)
 
 
 def _poetry_script(value: object) -> object:
@@ -514,7 +522,7 @@ def declared_entry_points(root: Path) -> tuple[tuple[SymbolId, ...], tuple[str, 
     could not be read, which may declare any. A ``pyproject.toml`` whose entry points are
     not tables of names, valid TOML as it may be, is one: packaging refuses it."""
 
-    declared: list[str] = []
+    declared: set[SymbolId] = set()
     unreadable: list[str] = []
     pyproject = root / "pyproject.toml"
     if pyproject.is_file():
@@ -529,7 +537,7 @@ def declared_entry_points(root: Path) -> tuple[tuple[SymbolId, ...], tuple[str, 
             # Poetry's own scripts alone may be tables.
             entries.extend(_poetry_script(entry) for entry in _table(poetry.get("scripts", {})).values())
             # All or nothing: a file packaging refuses declares nothing it can be read for.
-            declared.extend([_reference(entry) for entry in entries])
+            declared.update([_object(entry) for entry in entries])
         except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError, _MalformedDeclaration):
             unreadable.append("pyproject.toml")
     setup = root / "setup.cfg"
@@ -542,9 +550,9 @@ def declared_entry_points(root: Path) -> tuple[tuple[SymbolId, ...], tuple[str, 
         else:
             if parser.has_section("options.entry_points"):
                 for value in parser["options.entry_points"].values():
-                    declared.extend(line for line in value.splitlines() if line.strip())
-    named = (_named(value) for value in declared)
-    return tuple(sorted({symbol for symbol in named if symbol is not None}, key=str)), tuple(unreadable)
+                    named = (_named(line) for line in value.splitlines())
+                    declared.update(symbol for symbol in named if symbol is not None)
+    return tuple(sorted(declared, key=str)), tuple(unreadable)
 
 
 # More constants than this make a parameter a constant of unrecorded value.
