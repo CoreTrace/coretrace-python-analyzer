@@ -36,7 +36,6 @@ from coretrace_python.analysis import Analysis, AnalysisContext, AnyAnalysis
 from coretrace_python.hir import nodes
 from coretrace_python.hir.visitors import children
 from coretrace_python.interprocedural.callgraph import (
-    MAX_CONSTANT_LENGTH,
     CallGraph,
     CallGraphAnalysis,
     ExternalSymbol,
@@ -44,6 +43,7 @@ from coretrace_python.interprocedural.callgraph import (
     ModuleFunction,
     Target,
     UnknownTarget,
+    constant_text,
 )
 from coretrace_python.interprocedural.modulegraph import module_symbol, project_symbol
 from coretrace_python.ir.lowering import analyzable_functions, is_body_function
@@ -121,11 +121,9 @@ def _passed(
 ) -> Passed:
     made = defs.get(value)
     if isinstance(made, Constant):
-        written = repr(made.value)
-        return ConstantArgument(written if len(written) <= MAX_CONSTANT_LENGTH else None)
+        return ConstantArgument(constant_text(made.value))
     if isinstance(made, Global) and made.name in strings:
-        written = repr(strings[made.name])
-        return ConstantArgument(written if len(written) <= MAX_CONSTANT_LENGTH else None)
+        return ConstantArgument(constant_text(strings[made.name]))
     if made is None and value in parameters:
         return ParameterArgument(parameters.index(value))
     return _UNKNOWN
@@ -614,10 +612,7 @@ def _bound(arguments: PassedArguments | None, parameter: nodes.Parameter, index:
     if passed:
         return tuple(passed)
     default = parameter.default
-    if not isinstance(default, nodes.Constant):
-        return (_UNKNOWN,)
-    written = repr(default.value)
-    return (ConstantArgument(written if len(written) <= MAX_CONSTANT_LENGTH else None),)
+    return (ConstantArgument(constant_text(default.value)) if isinstance(default, nodes.Constant) else _UNKNOWN,)
 
 
 def parameter_facts(
