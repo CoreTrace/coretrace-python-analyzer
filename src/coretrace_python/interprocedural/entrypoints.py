@@ -150,10 +150,10 @@ _MISSPELT_OPTIONS = re.compile(r"options(?!$|\.\w)")
 
 
 def _setup_cfg_objects(text: str) -> list[SymbolId]:
-    """The objects a ``setup.cfg`` names as entry points, every one of them. A group of
-    setuptools or pbr holds a ``name = object`` entry a line, or entries separated by
-    commas on a single line. The parser drops a comment that is a line of the file; one
-    that follows the equals sign of the group or a comma is left for this to drop."""
+    """The objects a ``setup.cfg`` names as entry points, every one of them. A group
+    holds a ``name = object`` entry a line or, for setuptools and not for pbr, entries
+    separated by commas on a single line. The parser drops a comment that is a line of
+    the file; one that follows the equals sign of the group or a comma is dropped here."""
 
     # Nested interpolations take exponential time, so a group that holds one is not read.
     parser = configparser.ConfigParser(interpolation=None)
@@ -169,12 +169,14 @@ def _setup_cfg_objects(text: str) -> list[SymbolId]:
         if option.lower() == elsewhere
     ):
         raise _UnreadDeclaration("entry points the file does not list")
-    sections = [parser[name] for name in ("options.entry_points", "entry_points") if parser.has_section(name)]
-    groups = [group for section in sections for group in section.values()]
-    if any("%" in group for group in groups):
+    setuptools, pbr = (
+        list(parser[section].values()) if parser.has_section(section) else []
+        for section in ("options.entry_points", "entry_points")
+    )
+    if any("%" in group for group in setuptools + pbr):
         raise _UnreadDeclaration("an interpolated group")
-    entries = [entry for group in groups for entry in (group.splitlines() if "\n" in group else group.split(","))]
-    lines = [line.strip() for entry in entries for line in entry.splitlines()]
+    texts = pbr + [text for group in setuptools for text in ([group] if "\n" in group else group.split(","))]
+    lines = [line.strip() for text in texts for line in text.splitlines()]
     return [_object(line.partition("=")[2]) for line in lines if line and not line.startswith("#")]
 
 
