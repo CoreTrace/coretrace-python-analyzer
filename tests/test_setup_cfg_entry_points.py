@@ -43,6 +43,7 @@ MAIN = {
     "a name with a plus sign": GROUPS + "console_scripts =\n    c++other = app:main\n",
     "a name with a colon": GROUPS + "app.plugins =\n    a:b = app:main\n",
     "an interpolated group": GROUPS + "app.plugins = other = app:main\nconsole_scripts = %(app.plugins)s\n",
+    "a global option of another kind": GROUPS + "console_scripts =\n    other = app:main\n\n[global]\nverbose = 1\n",
     "a group beside an empty one": GROUPS + "gui_scripts =\nconsole_scripts =\n    other = app:main\n",
     # setuptools tells groups and extras apart by case.
     "groups whose names differ by case": GROUPS + "App.plugins =\n    valid = app:run\napp.plugins =\n    other = app:main\n",
@@ -65,6 +66,13 @@ UNREADABLE = {
     "entries in another file": OPTIONS + "entry_points = file: entry_points.txt\n",
     "entries in another file, with a dash": OPTIONS + "entry-points = file: entry_points.txt\n",
     "entries as a text": OPTIONS + "entry_points =\n    [console_scripts]\n    other = app:main\n",
+    # Sections setuptools takes for ``[options]`` and ``[options.entry_points]``.
+    "a section with two dots": OPTIONS + "\n[options..entry_points]\nconsole_scripts =\n    other = app:main\n",
+    "a section without its dot": OPTIONS + "\n[optionsentry_points]\nconsole_scripts =\n    other = app:main\n",
+    "script files in a section with a dot after it": SCRIPTS + "\n[options.]\nscripts = bin/tool\n",
+    # Every option of ``[global]`` is an attribute of the distribution.
+    "entries as a global option": SCRIPTS + "\n[global]\nentry_points =\n    [console_scripts]\n    other = app:main\n",
+    "script files as a global option": SCRIPTS + "\n[global]\nscripts = t\n",
     "script files": SCRIPTS.replace("packages = find:", "packages = find:\nscripts = bin/tool"),
     "entries in another file, in capitals": OPTIONS + "Entry_Points = file: entry_points.txt\n",
     "script files, in capitals": OPTIONS + "Scripts = bin/tool\n",
