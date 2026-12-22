@@ -50,6 +50,8 @@ STRING_SECTIONS = (
     "[project.gui-scripts]",
     "[project.entry-points.'app.plugins']",
     "[tool.poetry.plugins.'app.plugins']",
+    # flit has these scripts, and the groups below, before its version 4.
+    "[tool.flit.scripts]",
 )
 POETRY_SCRIPTS = "[tool.poetry.scripts]"
 SECTIONS = (*STRING_SECTIONS, POETRY_SCRIPTS)
@@ -137,6 +139,31 @@ def test_a_group_that_declares_another_entry_makes_the_file_unreadable(tmp_path:
     pyproject = f'[{groups}."a]\\nother = app:main\\n[b"]\nvalid = "app:run"\n'
 
     assert declared_entry_points(project(tmp_path, pyproject)) == UNREADABLE
+
+
+# To flit, a table within a group is a group below it: the dots of a name, left unquoted.
+@pytest.mark.parametrize("group", ["'app.plugins'", "app.plugins", "app"])
+def test_flit_names_a_plugin_by_a_string_in_a_group_of_any_depth(tmp_path: Path, group: str) -> None:
+    pyproject = beside_a_valid_entry(f"[tool.flit.entrypoints.{group}]", "'app:main'")
+
+    assert declared_entry_points(project(tmp_path, pyproject)) == READ
+
+
+def test_a_group_of_flit_may_hold_entries_beside_a_group(tmp_path: Path) -> None:
+    pyproject = "[tool.flit.entrypoints.app]\nvalid = 'app:run'\nplugins.other = 'app:main'\n"
+
+    assert declared_entry_points(project(tmp_path, pyproject)) == READ
+
+
+@pytest.mark.parametrize("other", ["other = 1", "other = ['app:main']", "plugins.other = 1", "plugins.'a=b' = 'app:main'"])
+def test_a_group_of_flit_that_holds_anything_else_makes_the_file_unreadable(tmp_path: Path, other: str) -> None:
+    pyproject = f"[tool.flit.entrypoints.app]\nvalid = 'app:run'\n{other}\n"
+
+    assert declared_entry_points(project(tmp_path, pyproject)) == UNREADABLE
+
+
+def test_a_plugin_of_flit_outside_a_group_makes_the_file_unreadable(tmp_path: Path) -> None:
+    assert declared_entry_points(project(tmp_path, "[tool.flit.entrypoints]\nvalid = 'app:run'\n")) == UNREADABLE
 
 
 def test_a_poetry_script_file_is_not_read_so_neither_is_what_it_calls(tmp_path: Path) -> None:
