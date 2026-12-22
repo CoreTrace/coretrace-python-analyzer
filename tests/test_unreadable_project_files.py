@@ -7,6 +7,7 @@ Python converts. The check leaves such a file out and goes on.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -85,3 +86,33 @@ def test_a_dependency_file_python_cannot_parse_is_reported(tmp_path: Path, name:
 
     assert (note.rule_id, Path(str(note.span.source_id)).name) == ("syntax-error", name)
     assert f"{name}: {reason}" in note.message
+
+
+# --------------------------------------------------------------------------- versions
+
+
+def advisory(vulnerable: str) -> str:
+    entry = {"id": "FOO-1", "package": "foo", "vulnerable": vulnerable, "summary": "A flaw.", "severity": "high"}
+    return json.dumps({"schema": 1, "advisories": [entry]})
+
+
+@pytest.mark.parametrize(
+    ("name", "text", "vulnerable", "affected"),
+    [
+        ("requirements.txt", f"foo=={DIGITS}\n", "<2", False),
+        ("requirements.txt", f"foo>={DIGITS}\n", "<2", False),
+        ("requirements.txt", f"foo<{DIGITS}\n", "<2", True),
+        ("requirements.txt", f"foo==1.{DIGITS}\n", "<2", True),
+        ("requirements.txt", f"foo=={'0' * 5000}1\n", ">=1,<2", True),
+        ("requirements.txt", "foo==3\n", f"<{DIGITS}", True),
+        ("pyproject.toml", f"[project]\nname = 'app'\nversion = '1'\ndependencies = ['foo>={DIGITS}']\n", "<2", False),
+        ("poetry.lock", f"[[package]]\nname = 'foo'\nversion = '{DIGITS}'\n", "<2", False),
+        ("uv.lock", f"[[package]]\nname = 'foo'\nversion = '{DIGITS}'\nsource = {{registry = 'x'}}\n", f">={DIGITS}", True),
+    ],
+)
+def test_a_version_of_any_number_of_digits_is_compared(
+    tmp_path: Path, name: str, text: str, vulnerable: str, affected: bool
+) -> None:
+    found = check(tmp_path, {name: text, "advisories.json": advisory(vulnerable)})
+
+    assert [(f.rule_id, Path(str(f.span.source_id)).name) for f in found] == [("vulnerable-dependency", name)] * affected
