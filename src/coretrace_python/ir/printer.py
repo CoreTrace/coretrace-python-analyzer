@@ -54,9 +54,16 @@ def _value(value: Value) -> str:
     return f"%{value.id}"
 
 
+def _written(constant: object) -> str:
+    try:
+        return repr(constant)
+    except ValueError:  # an integer of more digits than Python writes, 4300 by default
+        return format(constant, "#x")
+
+
 def _instruction(instruction: Instruction) -> str:
     if isinstance(instruction, Constant):
-        return f"{_value(instruction.result)} = const {instruction.value!r}"
+        return f"{_value(instruction.result)} = const {_written(instruction.value)}"
     if isinstance(instruction, Global):
         return f"{_value(instruction.result)} = global {instruction.name!r}"
     if isinstance(instruction, Symbol):
