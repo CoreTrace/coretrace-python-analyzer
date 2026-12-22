@@ -53,6 +53,25 @@ PYPROJECT = {
     "a version that is a number in an array": (POETRY + CONSTRAINTS + "foo = [{version = 1}]\n", "tool.poetry.dependencies.foo[0].version must be a string", ["foo", "good"]),
 }
 
+GOOD = "[[package]]\nname = 'good'\nversion = '1.0'\n"
+LOCKS = {
+    "packages that are a string": ("package = 'good'\n", "package must be an array", []),
+    "packages that are a table": ("[package]\nname = 'good'\n", "package must be an array", []),
+    "a package that is a string": ("package = ['foo', {name = 'good', version = '1.0'}]\n", "package[0] must be a table", ["good"]),
+    "a package without a name": ("[[package]]\nversion = '1.0'\n\n" + GOOD, "package[0].name must be a string", ["good"]),
+    "a name that is a number": ("[[package]]\nname = 1\n\n" + GOOD, "package[0].name must be a string", ["good"]),
+    "a version that is a number": ("[[package]]\nname = 'foo'\nversion = 1\n\n" + GOOD, "package[0].version must be a string", ["good"]),
+    "dependencies that are a string": (GOOD + "dependencies = 'foo'\n", "package[0].dependencies must be an array", ["good"]),
+    "dependencies that are an array of strings": (GOOD + "dependencies = ['foo']\n", "package[0].dependencies[0] must be a table", ["good"]),
+    "a dependency without a name": (GOOD + "dependencies = [{ marker = 'x' }]\n", "package[0].dependencies[0].name must be a string", ["good"]),
+    "a dependency whose name is a number": (GOOD + "dependencies = [{ name = 1 }]\n", "package[0].dependencies[0].name must be a string", ["good"]),
+    "optional dependencies that are an array": (GOOD + "optional-dependencies = []\n", "package[0].optional-dependencies must be a table", ["good"]),
+    "an extra that is a string": (GOOD + "optional-dependencies = { x = 'foo' }\n", "package[0].optional-dependencies.x must be an array", ["good"]),
+    "development dependencies that are an array": (GOOD + "dev-dependencies = []\n", "package[0].dev-dependencies must be a table", ["good"]),
+    "a source that is a string": (GOOD + "source = '.'\n", "package[0].source must be a table", ["good"]),
+    "a path that is a number": (GOOD + "source = { editable = 1 }\n", "package[0].source.editable must be a string", ["good"]),
+}
+
 
 def read(name: str, text: str) -> DependencyGraph:
     return parse_dependencies(SourceManager().add_source(name, text))
@@ -66,14 +85,39 @@ def test_a_declaration_packaging_refuses_is_reported_and_the_others_are_read(tex
     assert [(r.name, r.specifier) for r in graph.requirements] == [(name, "") for name in names]
 
 
+@pytest.mark.parametrize("name", ["poetry.lock", "uv.lock"])
+@pytest.mark.parametrize(("text", "reason", "names"), LOCKS.values(), ids=LOCKS.keys())
+def test_a_package_its_tools_refuse_is_reported_and_the_others_are_read(name: str, text: str, reason: str, names: list[str]) -> None:
+    graph = read(name, text)
+
+    assert graph.errors == (f"{name}: {reason}",)
+    assert [(r.name, r.locked) for r in graph.requirements] == [(name, "1.0") for name in names]
+
+
+@pytest.mark.parametrize("name", ["poetry.lock", "uv.lock"])
+def test_what_a_package_requires_is_read_beside_what_its_tools_refuse(name: str) -> None:
+    dependencies = "dependencies = [1, {name = 'good'}]\noptional-dependencies = {x = 1, y = [{name = 'extra'}]}\n"
+
+    graph = read(name, "[[package]]\nname = 'foo'\nversion = '1.0'\nsource = {virtual = 1}\n" + dependencies + "\n" + GOOD)
+
+    assert graph.errors == (f"{name}: package[0].source.virtual must be a string",)
+    assert [graph.required_by(package) for package in ("foo", "good", "extra")] == [frozenset(), {"foo"}, {"foo"}]
+
+
 def test_the_note_of_a_file_names_one_of_the_declarations_packaging_refuses() -> None:
     graph = read("pyproject.toml", PROJECT + "dependencies = ['good', 1, 2]\n\n[tool.poetry]\ndependencies = 3\n")
 
     assert (graph.names, graph.errors) == (("good",), ("pyproject.toml: project.dependencies[1] must be a string",))
 
 
-@pytest.mark.parametrize("name, text, reason", [("pyproject.toml", *PYPROJECT[label][:2]) for label in PYPROJECT], ids=PYPROJECT.keys())
-def test_the_check_reports_the_file_and_its_vulnerable_requirements(tmp_path: Path, name: str, text: str, reason: str) -> None:
+@pytest.mark.parametrize(
+    ("name", "text", "reason", "names"),
+    [("pyproject.toml", *case) for case in PYPROJECT.values()] + [(name, *case) for name in ("poetry.lock", "uv.lock") for case in LOCKS.values()],
+    ids=[*PYPROJECT, *(f"{name}: {label}" for name in ("poetry.lock", "uv.lock") for label in LOCKS)],
+)
+def test_the_check_reports_the_file_and_its_vulnerable_requirements(
+    tmp_path: Path, name: str, text: str, reason: str, names: list[str]
+) -> None:
     advisory = {"id": "X-1", "package": "good", "vulnerable": "<2", "summary": "A flaw.", "severity": "high"}
     (tmp_path / "advisories.json").write_text(json.dumps({"schema": 1, "advisories": [advisory]}), encoding="utf-8")
     (tmp_path / name).write_text(text, encoding="utf-8")
@@ -84,7 +128,7 @@ def test_the_check_reports_the_file_and_its_vulnerable_requirements(tmp_path: Pa
     assert sorted((f.rule_id, Path(str(f.span.source_id)).name) for f in analysis.findings) == [
         ("command-injection", "app.py"),
         ("syntax-error", name),
-        ("vulnerable-dependency", name),
+        *[("vulnerable-dependency", name)] * names.count("good"),
     ]
     assert analysis.findings[0].message.endswith(f"{name}: {reason}")
     assert [c.status for c in analysis.coverage.details] == ["analysed"]
@@ -111,5 +155,32 @@ def test_the_declarations_packaging_accepts_are_read() -> None:
 @pytest.mark.parametrize("text", ["", "[tool.other]\nx = 1\n", "[project]\nname = 'app'\n", "[tool.poetry]\n", "[build-system]\nrequires = []\n"])
 def test_a_pyproject_without_dependencies_declares_none(text: str) -> None:
     graph = read("pyproject.toml", text)
+
+    assert (graph.names, graph.errors) == ((), ())
+
+
+def test_a_lock_of_uv_may_leave_out_the_version_of_a_package() -> None:
+    graph = read(
+        "uv.lock",
+        "[[package]]\nname = 'app'\nsource = { editable = '.' }\ndependencies = [{ name = 'good' }]\n\n"
+        "[package.optional-dependencies]\nx = [{ name = 'foo' }]\n\n[package.dev-dependencies]\ndev = [{ name = 'bar' }]\n\n" + GOOD,
+    )
+
+    assert (graph.names, graph.errors) == (("good",), ())
+    assert [graph.required_by(name) for name in ("app", "good", "foo", "bar")] == [frozenset()] * 4
+
+
+@pytest.mark.parametrize("dependencies", ["foo = '>=1'", "foo = {version = '*', optional = true}", "foo = [{version = '^1.0'}, {version = '^2.0'}]"])
+def test_a_lock_of_poetry_names_dependencies_by_its_keys(dependencies: str) -> None:
+    graph = read("poetry.lock", GOOD + f"\n[package.dependencies]\n{dependencies}\n")
+
+    assert (graph.names, graph.errors) == (("good",), ())
+    assert graph.required_by("foo") == frozenset({"good"})
+
+
+@pytest.mark.parametrize("name", ["poetry.lock", "uv.lock"])
+@pytest.mark.parametrize("text", ["", "package = []\n", "version = 1\n"])
+def test_a_lock_file_without_a_package_pins_none(name: str, text: str) -> None:
+    graph = read(name, text)
 
     assert (graph.names, graph.errors) == ((), ())
