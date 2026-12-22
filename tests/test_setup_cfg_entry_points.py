@@ -77,6 +77,7 @@ UNREADABLE = {
     "script files in a section with a dot after it": SCRIPTS + "\n[options.]\nscripts = bin/tool\n",
     # Every option of ``[global]`` is an attribute of the distribution.
     "entries as a global option": SCRIPTS + "\n[global]\nentry_points =\n    [console_scripts]\n    other = app:main\n",
+    "entries as a global option, with a dash": SCRIPTS + "\n[global]\nentry-points =\n    [console_scripts]\n    other = app:main\n",
     "script files as a global option": SCRIPTS + "\n[global]\nscripts = t\n",
     "script files": SCRIPTS.replace("packages = find:", "packages = find:\nscripts = bin/tool"),
     "entries in another file, in capitals": OPTIONS + "Entry_Points = file: entry_points.txt\n",
