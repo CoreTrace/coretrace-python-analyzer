@@ -217,6 +217,17 @@ def test_an_entry_point_within_what_a_module_binds_leaves_the_other_functions_th
     assert closed.fact(span(root, "helper", "app/core.py"), 0) is not None
 
 
+def test_an_entry_point_that_is_an_attribute_of_a_function_names_the_function_in_both_worlds(tmp_path: Path) -> None:
+    root = project(tmp_path, '[project.scripts]\nother = "app:main.__call__"\n')
+
+    opened = engine.analyze_project(root, []).parameter_facts
+    closed = closed_world(root)
+
+    assert opened.reason(span(root, "main")) == OPEN
+    assert closed.reason(span(root, "main")) == "named by an entry point of the package"
+    assert closed.fact(span(root, "helper"), 0) is not None
+
+
 def test_an_entry_point_of_a_package_named_python_names_its_function(tmp_path: Path) -> None:
     root = project(tmp_path, '[project.scripts]\napp = "python.cli:main"\n', "python/cli.py")
     (root / "python" / "__init__.py").write_text("", encoding="utf-8")
