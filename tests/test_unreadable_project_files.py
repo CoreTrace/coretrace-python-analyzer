@@ -183,3 +183,28 @@ def test_the_modules_beside_such_a_link_are_analysed(tmp_path: Path, name: str) 
     analysis = engine.analyze_project(tmp_path, [engine.BUNDLED_PLUGINS])
 
     assert ("command-injection", "app.py") in [(f.rule_id, Path(str(f.span.source_id)).name) for f in analysis.findings]
+
+
+# --------------------------------------------------------------------------- policy and advisories
+
+
+@pytest.mark.parametrize(
+    ("name", "content", "reason"),
+    [
+        ("coretrace-policy.toml", DEEP_TOML["arrays"].encode(), "nested too deeply for Python's parser"),
+        ("coretrace-policy.toml", f"x = {DIGITS}\n".encode(), "4300 digits"),
+        ("coretrace-policy.toml", "# réglages\n".encode("latin-1"), "'utf-8' codec can't decode"),
+        ("advisories.json", DEEP_JSON["arrays"].encode(), "nested too deeply for Python's parser"),
+        ("advisories.json", f'{{"schema": {DIGITS}}}'.encode(), "4300 digits"),
+    ],
+    ids=["a policy nested too deeply", "a number in a policy", "a policy in Latin-1", "advisories nested too deeply", "a number in advisories"],
+)
+def test_a_policy_or_an_advisory_file_python_cannot_read_is_reported(
+    tmp_path: Path, name: str, content: bytes, reason: str
+) -> None:
+    (tmp_path / name).write_bytes(content)
+
+    (note,) = check(tmp_path, {})
+
+    assert (note.rule_id, Path(str(note.span.source_id)).name) == ("syntax-error", name)
+    assert reason in note.message
