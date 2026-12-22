@@ -166,7 +166,9 @@ of these calls the project:
 
 - the packaging of a directory above the one given to `--check` or below it: a run on
   `src/` alone does not see the `pyproject.toml` beside it;
-- a script without the `.py` extension, installed as a data file or not, or a notebook;
+- a Python file in a directory the analyzer skips, such as `.github`, `build` or `dist`;
+- a module that is not a `.py` file, such as one of Cython, a script without the extension,
+  installed as a data file or not, or a notebook;
 - a task runner, a Makefile, or the configuration of a server or of a tool, such as
   `gunicorn "app:create()"` or a local plugin of flake8;
 - the build, when code it runs adds entry points or script files: a hook of hatchling, pdm
