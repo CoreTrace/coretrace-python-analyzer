@@ -31,6 +31,7 @@ REFERENCES = {
     "app:main[x]": "python.app.main",
     "app:main [x, y]": "python.app.main",
     "app:App.main": "python.app.App.main",
+    "app:main\\n": "python.app.main",
     "app": "python.app",
     "app [x]": "python.app",
     "app.plugin": "python.app.plugin",
@@ -55,6 +56,11 @@ NOT_REFERENCES = (
     "app:main.",
     "app:main [x",
     "app:main [x] y",
+    # As the metadata would write them, the end of one entry and another.
+    "app:run [x\\nother = app:main\\n]",
+    "app\\n:main",
+    "app:main\\u2028[x]",
+    "\\napp:main",
 )
 
 

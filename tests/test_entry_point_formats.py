@@ -69,6 +69,8 @@ NO_FORMAT = (
     "{ callable = 'app:main', type = 'console' }",
     "{ callable = 'app:main', extras = 1 }",
     "{ callable = 'app:main', extras = [1] }",
+    # The metadata would hold a second line, ``other = app:unpack [y]``.
+    '{ callable = "app:main", extras = ["x]\\nother = app:unpack [y"] }',
     "{ reference = 'app:main' }",
     "{ reference = 'app:main', type = 'gui' }",
     "{ reference = 'app:main', type = 'console', other = 1 }",
@@ -120,6 +122,21 @@ def test_no_other_section_allows_the_tables_of_poetry(tmp_path: Path, section: s
 @pytest.mark.parametrize("section", SECTIONS)
 def test_an_entry_in_no_format_makes_the_whole_file_unreadable(tmp_path: Path, section: str, entry: str) -> None:
     assert declared_entry_points(project(tmp_path, beside_a_valid_entry(section, entry))) == UNREADABLE
+
+
+# The metadata holds a line ``name = object`` an entry, below a line ``[group]``: a name that
+# holds an equals sign declares another entry than the one listed.
+@pytest.mark.parametrize("name", ['"other = app:main\\nvalid"', '"other = app:main\\u2028valid"', "'other = app:main ['", "'a=b'"])
+@pytest.mark.parametrize("section", SECTIONS)
+def test_a_name_that_declares_another_entry_makes_the_file_unreadable(tmp_path: Path, section: str, name: str) -> None:
+    assert declared_entry_points(project(tmp_path, f'{section}\n{name} = "app:run"\n')) == UNREADABLE
+
+
+@pytest.mark.parametrize("groups", ["project.entry-points", "tool.poetry.plugins"])
+def test_a_group_that_declares_another_entry_makes_the_file_unreadable(tmp_path: Path, groups: str) -> None:
+    pyproject = f'[{groups}."a]\\nother = app:main\\n[b"]\nvalid = "app:run"\n'
+
+    assert declared_entry_points(project(tmp_path, pyproject)) == UNREADABLE
 
 
 def test_a_poetry_script_file_is_not_read_so_neither_is_what_it_calls(tmp_path: Path) -> None:
