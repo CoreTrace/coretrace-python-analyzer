@@ -469,15 +469,16 @@ class ModuleCalls:
     arguments: CallArguments
 
 
-class _MalformedDeclaration(ValueError):
-    """Valid TOML whose entry points have a shape packaging does not accept."""
+class _UnreadDeclaration(ValueError):
+    """Entry points the engine cannot read in full: in a shape their section does not
+    allow, or declared elsewhere."""
 
 
 def _table(value: object) -> Mapping[str, object]:
-    """``value``, a table of the packaging metadata, or a malformed declaration."""
+    """``value``, a table of the packaging metadata."""
 
     if not isinstance(value, dict):
-        raise _MalformedDeclaration(f"expected a table, got {type(value).__name__}")
+        raise _UnreadDeclaration(f"expected a table, got {type(value).__name__}")
     return value
 
 
@@ -492,7 +493,7 @@ def _object(reference: object) -> SymbolId:
 
     match = _OBJECT_REFERENCE.fullmatch(reference) if isinstance(reference, str) else None
     if match is None:
-        raise _MalformedDeclaration(f"not an object reference: {reference!r}")
+        raise _UnreadDeclaration(f"not an object reference: {reference!r}")
     module, attribute = match.groups()
     return module_symbol(module) if attribute is None else project_symbol(module, attribute)
 
@@ -511,7 +512,28 @@ def _poetry_script(value: object) -> object:
             return value["callable"]
         if named_by == {"reference", "type"} and value["type"] == "console":
             return value["reference"]
-    raise _MalformedDeclaration("a Poetry script that names no object")
+    raise _UnreadDeclaration("a Poetry script that names no object")
+
+
+# The fields of ``[project]`` that declare entry points, and the tables of flit before its
+# version 4, which also read ``entry_points.txt``.
+_ENTRY_POINT_FIELDS = ("scripts", "gui-scripts", "entry-points")
+_FORMER_FLIT_TABLES = ("metadata", "scripts", "entrypoints")
+
+
+def _declared_elsewhere(project: Mapping[str, object], tools: Mapping[str, object]) -> bool:
+    """Whether a ``pyproject.toml`` gives its package entry points or script files that
+    the engine does not read: left to the build backend, which may add to those listed,
+    or declared as setuptools and flit do."""
+
+    dynamic = project.get("dynamic", [])
+    flit = _table(tools.get("flit", {}))
+    return (
+        not isinstance(dynamic, list)
+        or any(field in dynamic for field in _ENTRY_POINT_FIELDS)
+        or any(table in flit for table in _FORMER_FLIT_TABLES)
+        or bool(_table(tools.get("setuptools", {})).get("script-files"))
+    )
 
 
 def declared_entry_points(root: Path) -> tuple[tuple[SymbolId, ...], tuple[str, ...]]:
@@ -528,8 +550,10 @@ def declared_entry_points(root: Path) -> tuple[tuple[SymbolId, ...], tuple[str, 
     if pyproject.is_file():
         try:
             data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
-            project = _table(data.get("project", {}))
-            poetry = _table(_table(data.get("tool", {})).get("poetry", {}))
+            project, tools = _table(data.get("project", {})), _table(data.get("tool", {}))
+            if _declared_elsewhere(project, tools):
+                raise _UnreadDeclaration("entry points the file does not list")
+            poetry = _table(tools.get("poetry", {}))
             tables = [project.get("scripts", {}), project.get("gui-scripts", {})]
             for groups in (project.get("entry-points", {}), poetry.get("plugins", {})):
                 tables.extend(_table(groups).values())
@@ -538,7 +562,7 @@ def declared_entry_points(root: Path) -> tuple[tuple[SymbolId, ...], tuple[str, 
             entries.extend(_poetry_script(entry) for entry in _table(poetry.get("scripts", {})).values())
             # All or nothing: a file packaging refuses declares nothing it can be read for.
             declared.update([_object(entry) for entry in entries])
-        except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError, _MalformedDeclaration):
+        except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError, _UnreadDeclaration):
             unreadable.append("pyproject.toml")
     setup = root / "setup.cfg"
     if setup.is_file():
