@@ -70,7 +70,10 @@ NO_FORMAT = (
     "{ callable = 1 }",
     "{ callable = 'app:main', type = 'console' }",
     "{ callable = 'app:main', extras = 1 }",
+    "{ callable = 'app:main', extras = 'x' }",
+    "{ callable = 'app:main', extras = { x = 1 } }",
     "{ callable = 'app:main', extras = [1] }",
+    "{ callable = 'app:main', extras = ['x', 1] }",
     # The metadata would hold a second line, ``other = app:unpack [y]``.
     '{ callable = "app:main", extras = ["x]\\nother = app:unpack [y"] }',
     "{ reference = 'app:main' }",
