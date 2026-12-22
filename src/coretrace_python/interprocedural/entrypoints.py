@@ -13,6 +13,7 @@ import tomllib
 import unicodedata
 from collections.abc import Mapping
 from pathlib import Path
+from typing import TypeGuard
 
 from coretrace_python.interprocedural.modulegraph import module_symbol, project_symbol
 from coretrace_python.semantic.symbols import SymbolId
@@ -38,7 +39,7 @@ _PARTS = r"\w+(?:\.\w+)*"
 _OBJECT_REFERENCE = re.compile(rf"\s*({_PARTS})\s*(?::\s*({_PARTS})\s*)?(?:\[[^\[\]]*\]\s*)*")
 
 
-def _one_line(value: object) -> bool:
+def _one_line(value: object) -> TypeGuard[str]:
     """Whether ``value`` is a string of one line. The metadata holds an entry a line: a
     text of several lines may declare others than the one it stands in."""
 
@@ -48,7 +49,7 @@ def _one_line(value: object) -> bool:
 def _object(reference: object) -> SymbolId:
     """The object, or the module alone, that an entry names by an object reference."""
 
-    match = _OBJECT_REFERENCE.fullmatch(reference) if isinstance(reference, str) and _one_line(reference) else None
+    match = _OBJECT_REFERENCE.fullmatch(reference) if _one_line(reference) else None
     # Python puts the names of a script in normal form, so it would call another function.
     if match is None or not unicodedata.is_normalized("NFKC", match[0]):
         raise _UnreadDeclaration(f"not an object reference: {reference!r}")
@@ -188,7 +189,7 @@ def _setup_cfg_objects(text: str) -> list[SymbolId]:
     parser.optionxform = str  # type: ignore[assignment, method-assign]
     parser.read_string(text)
     if any(_MISSPELT_OPTIONS.match(section) for section in parser.sections()) or any(
-        parser.get(section, option).strip()
+        parser.get(section, option)
         for section, elsewhere in _SETUP_CFG_ELSEWHERE
         if parser.has_section(section)
         for option in parser.options(section)
