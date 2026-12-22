@@ -116,3 +116,20 @@ def test_a_version_of_any_number_of_digits_is_compared(
     found = check(tmp_path, {name: text, "advisories.json": advisory(vulnerable)})
 
     assert [(f.rule_id, Path(str(f.span.source_id)).name) for f in found] == [("vulnerable-dependency", name)] * affected
+
+
+# --------------------------------------------------------------------------- the place of a note
+
+
+@pytest.mark.parametrize("directory", ["a:b", "a: b"])
+@pytest.mark.parametrize("content", [b"[project\n", b"x = '\xff'\n"], ids=["not TOML", "not UTF-8"])
+def test_the_note_of_a_dependency_file_is_placed_on_it_whatever_its_path(
+    tmp_path: Path, directory: str, content: bytes
+) -> None:
+    root = tmp_path / directory
+    root.mkdir()
+    (root / "pyproject.toml").write_bytes(content)
+
+    (note,) = check(root, {})
+
+    assert str(note.span.source_id) == str(root.resolve() / "pyproject.toml")
