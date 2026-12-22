@@ -36,6 +36,7 @@ ELSEWHERE = {
     "script files of pdm": "[project]\nname = 'app'\n"
     + SCRIPTS
     + "\n[tool.pdm.build.wheel-data]\nscripts = ['bin/tool']\n",
+    "script files of uv": "[project]\nname = 'app'\n" + SCRIPTS + "\n[tool.uv.build-backend]\ndata = { scripts = 'bin' }\n",
     "scripts of flit before its version 4": "[tool.flit.metadata]\nmodule = 'app'\n\n[tool.flit.scripts]\napp = 'app:main'\n",
     "plugins of flit before its version 4": "[tool.flit.entrypoints.'app.plugins']\napp = 'app:main'\n",
     "the entry_points.txt of flit before its version 4": "[tool.flit.metadata]\nmodule = 'app'\n",
@@ -83,6 +84,28 @@ def test_entry_points_declared_elsewhere_leave_every_call_unknown_in_both_worlds
 @pytest.mark.parametrize("pyproject", LISTED.values(), ids=LISTED.keys())
 def test_a_file_that_lists_its_entry_points_is_read(tmp_path: Path, pyproject: str) -> None:
     root = project(tmp_path, pyproject)
+
+    closed = engine.analyze_project(root, [], world=AnalysisWorld.CLOSED).parameter_facts
+
+    assert declared_entry_points(root) == ((SymbolId("python.app.run"),), ())
+    assert closed.fact(main_span(root), 0) is not None
+
+
+def test_a_hatch_toml_that_names_script_files_leaves_every_call_unknown_in_both_worlds(tmp_path: Path) -> None:
+    root = project(tmp_path, "[project]\nname = 'app'\n" + SCRIPTS)
+    (root / "hatch.toml").write_text("[build.targets.wheel.shared-scripts]\n'bin/tool' = 'tool'\n", encoding="utf-8")
+
+    opened = engine.analyze_project(root, []).parameter_facts
+    closed = engine.analyze_project(root, [], world=AnalysisWorld.CLOSED).parameter_facts
+
+    assert declared_entry_points(root) == ((SymbolId("python.app.run"),), ("hatch.toml",))
+    assert opened.reason(main_span(root)) == "open world: code outside the project may call it"
+    assert closed.reason(main_span(root)) == "hatch.toml could not be analysed"
+
+
+def test_a_hatch_toml_without_script_files_declares_nothing(tmp_path: Path) -> None:
+    root = project(tmp_path, "[project]\nname = 'app'\n" + SCRIPTS)
+    (root / "hatch.toml").write_text("[envs.default]\ndependencies = ['pytest']\n", encoding="utf-8")
 
     closed = engine.analyze_project(root, [], world=AnalysisWorld.CLOSED).parameter_facts
 
