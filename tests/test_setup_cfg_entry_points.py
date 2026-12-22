@@ -55,7 +55,6 @@ MAIN = {
     + "\n[options.extras_require]\nPDF = reportlab\npdf = reportlab\n\n[options.entry_points]\nconsole_scripts =\n    other = app:main\n",
     "options left empty": OPTIONS + "scripts =\nentry_points =\n" + GROUPS.removeprefix(OPTIONS) + "console_scripts =\n    other = app:main\n",
     "the section of pbr": PBR + "console_scripts =\n    other = app:main\n",
-    "the section of pbr beside that of setuptools": SCRIPTS + "\n[entry_points]\nconsole_scripts =\n    other = app:main\n",
     "a comma within extras on a single line, with pbr": PBR + "console_scripts = other = app:main [a, b]\n",
 }
 UNREADABLE = {
@@ -121,6 +120,12 @@ def test_an_entry_is_read_as_setuptools_reads_it(tmp_path: Path, setup_cfg: str)
 @pytest.mark.parametrize("comma", [", ", ",", ", , "])
 def test_entries_separated_by_commas_on_a_single_line_are_all_read(tmp_path: Path, comma: str) -> None:
     root = project(tmp_path, GROUPS + f"console_scripts = valid = app:run{comma}other = app:main\n")
+
+    assert declared_entry_points(root) == ((SymbolId("python.app.main"), SymbolId("python.app.run")), ())
+
+
+def test_the_sections_of_setuptools_and_of_pbr_are_both_read(tmp_path: Path) -> None:
+    root = project(tmp_path, SCRIPTS + "\n[entry_points]\nconsole_scripts =\n    other = app:main\n")
 
     assert declared_entry_points(root) == ((SymbolId("python.app.main"), SymbolId("python.app.run")), ())
 

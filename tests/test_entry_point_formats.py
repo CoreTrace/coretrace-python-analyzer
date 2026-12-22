@@ -197,6 +197,12 @@ def test_a_build_backend_the_project_requires_names_none_of_its_functions(tmp_pa
     assert closed.fact(span(root, "unpack"), 1) is not None
 
 
+def test_a_build_system_that_is_no_table_makes_the_file_unreadable(tmp_path: Path) -> None:
+    pyproject = f"build-system = 'app'\n\n{SCRIPTS}\nvalid = 'app:run'\n"
+
+    assert declared_entry_points(project(tmp_path, pyproject)) == UNREADABLE
+
+
 @pytest.mark.parametrize("backend", ["", "build-backend = 1\n", "build-backend = 'my-app'\n"])
 def test_a_build_backend_of_the_project_that_names_no_module_makes_the_file_unreadable(tmp_path: Path, backend: str) -> None:
     pyproject = f"[build-system]\nrequires = []\nbackend-path = ['.']\n{backend}\n{SCRIPTS}\nvalid = 'app:run'\n"
