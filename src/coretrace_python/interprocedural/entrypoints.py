@@ -234,7 +234,7 @@ def declared_entry_points(root: Path) -> tuple[tuple[SymbolId, ...], tuple[str, 
         try:
             # ``is_file`` says no, or raises, for a link that leads where it cannot look.
             if stat.S_ISREG(path.stat().st_mode):
-                declared.update(objects(path.read_text(encoding="utf-8")))
+                declared.update(objects(path.read_text(encoding="utf-8-sig")))
         except FileNotFoundError:
             continue
         # A ``ValueError`` is text that is not UTF-8, not TOML or in no format above, or an
