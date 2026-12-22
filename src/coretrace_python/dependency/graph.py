@@ -16,7 +16,7 @@ from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from pathlib import PurePath, PurePosixPath
 from types import MappingProxyType
-from typing import Any, ClassVar
+from typing import Any, ClassVar, TypeVar
 
 from coretrace_python.analysis import Analysis, AnalysisContext
 from coretrace_python.findings import Severity
@@ -360,55 +360,93 @@ def _parse_requirements_txt(source: SourceFile) -> DependencyGraph:
 
 
 def _parse_toml(source: SourceFile, extract: Any, dependents: Any = None) -> DependencyGraph:
+    """The requirements ``extract`` finds in a TOML file. When its tools would refuse the
+    file, the graph says why, and holds what is well declared all the same."""
+
     try:
         data = tomllib.loads(source.text)
     except tomllib.TOMLDecodeError as error:
         return DependencyGraph(errors=(f"{source.source_id}: {error}",))
+    refused: list[str] = []
     found: dict[str, Requirement] = {}
-    for requirement in extract(data, source):
+    for requirement in extract(data, source, refused):
         found[requirement.name] = requirement
-    return DependencyGraph(found, dependents=None if dependents is None else dependents(data))
+    errors = tuple(f"{source.source_id}: {reason}" for reason in refused[:1])
+    return DependencyGraph(found, errors, None if dependents is None else dependents(data))
 
 
-def _pyproject_requirements(data: Mapping[str, Any], source: SourceFile) -> list[Requirement]:
+_Kind = TypeVar("_Kind", dict[str, Any], list[Any], str)
+_KINDS = {dict: "a table", list: "an array", str: "a string"}
+
+
+def _of(kind: type[_Kind], value: object, where: str, refused: list[str]) -> _Kind:
+    """``value``, which ``where`` holds, or an empty one of the ``kind`` the packaging
+    tools expect there: they refuse a file that holds another, as ``refused`` then says."""
+
+    if isinstance(value, kind):
+        return value
+    refused.append(f"{where} must be {_KINDS[kind]}")
+    return kind()
+
+
+def _pyproject_requirements(data: Mapping[str, Any], source: SourceFile, refused: list[str]) -> list[Requirement]:
     """The requirements ``pyproject.toml`` declares (PEP 621 and Poetry), each located at
     its own array element or key, which the position component checks, or given a file
     location when it cannot be placed."""
 
     positions = TomlPositions(source.text)
+    found: list[Requirement] = []
 
-    def declared(text: str, path: Pointer, value: object, optional: bool = False) -> Requirement | None:
+    def declare(text: str, path: Pointer, where: str, value: object, optional: bool) -> None:
         requirement = Requirement.parse(text, source.source_id, 1, optional)
         if requirement is None:
-            return None
+            refused.append(f"{where} names no package")
+            return
         place = positions.locate(path, value)
         location: Location = (
             SourceSpan(source.source_id, *place)
             if place is not None
             else file_location(source.source_id, path, text)
         )
-        return replace(requirement, span=location)
+        found.append(replace(requirement, span=location))
 
-    found: list[Requirement | None] = []
-    project = data.get("project", {})
-    for index, text in enumerate(project.get("dependencies", []) or []):
-        found.append(declared(text, ("project", "dependencies", index), text))
-    for group, texts in (project.get("optional-dependencies", {}) or {}).items():
-        for index, text in enumerate(texts or []):
-            found.append(declared(text, ("project", "optional-dependencies", group, index), text, True))
-    poetry = data.get("tool", {}).get("poetry", {})
+    project = _of(dict, data.get("project", {}), "project", refused)
+    groups = _of(dict, project.get("optional-dependencies", {}), "project.optional-dependencies", refused)
+    arrays: list[tuple[tuple[str, ...], object, bool]] = [
+        (("project", "dependencies"), project.get("dependencies", []), False),
+        *((("project", "optional-dependencies", group), texts, True) for group, texts in groups.items()),
+    ]
+    for path, texts, optional in arrays:
+        for index, text in enumerate(_of(list, texts, ".".join(path), refused)):
+            where = f"{'.'.join(path)}[{index}]"
+            declare(_of(str, text, where, refused), (*path, index), where, text, optional)
+    tool = _of(dict, data.get("tool", {}), "tool", refused)
+    poetry = _of(dict, tool.get("poetry", {}), "tool.poetry", refused)
     for section, optional in (("dependencies", False), ("dev-dependencies", True)):
-        for name, spec in (poetry.get(section, {}) or {}).items():
+        for name, spec in _of(dict, poetry.get(section, {}), f"tool.poetry.{section}", refused).items():
             if normalize(name) == "python":
                 continue
-            specifier = spec.get("version", "") if isinstance(spec, dict) else str(spec)
-            if specifier == "*":
-                specifier = ""
-            found.append(declared(f"{name}{specifier}", ("tool", "poetry", section, name), spec, optional))
-    return [requirement for requirement in found if requirement is not None]
+            where = f"tool.poetry.{section}.{name}"
+            specifier = _poetry_specifier(spec, where, refused)
+            declare(f"{name}{specifier}", ("tool", "poetry", section, name), where, spec, optional)
+    return found
 
 
-def _lock_requirements(data: Mapping[str, Any], source: SourceFile) -> list[Requirement]:
+def _poetry_specifier(spec: object, where: str, refused: list[str]) -> str:
+    """The versions Poetry's ``spec`` allows: a string, or the ``version`` of a table, any
+    when it has none. An array holds one for each of several environments: any version."""
+
+    if isinstance(spec, list):
+        for index, each in enumerate(spec):
+            _poetry_specifier(each, f"{where}[{index}]", refused)
+        return ""
+    if isinstance(spec, dict):
+        spec, where = spec.get("version", ""), f"{where}.version"
+    specifier = _of(str, spec, where, refused)
+    return "" if specifier == "*" else specifier
+
+
+def _lock_requirements(data: Mapping[str, Any], source: SourceFile, refused: list[str]) -> list[Requirement]:
     """The packages a lock file pins, each located at the ``name`` of its own
     ``[[package]]`` entry, which the position component checks."""
 
