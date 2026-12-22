@@ -365,14 +365,20 @@ def _parse_requirements_txt(source: SourceFile) -> DependencyGraph:
     return DependencyGraph(found)
 
 
+# What a ``RecursionError`` of a parser says: its own text changes with the version of Python.
+TOO_DEEP = "nested too deeply for Python's parser"
+
+
 def _parse_toml(source: SourceFile, extract: Any, dependents: Any = None) -> DependencyGraph:
     """The requirements ``extract`` finds in a TOML file. When its tools would refuse the
     file, the graph says why, and holds what is well declared all the same."""
 
     try:
         data = tomllib.loads(source.text)
-    except tomllib.TOMLDecodeError as error:
+    except ValueError as error:  # not TOML, or an integer of more digits than Python converts
         return DependencyGraph(errors=(f"{source.source_id}: {error}",))
+    except RecursionError:
+        return DependencyGraph(errors=(f"{source.source_id}: {TOO_DEEP}",))
     refused: list[str] = []
     found: dict[str, Requirement] = {}
     for requirement in extract(data, source, refused):
