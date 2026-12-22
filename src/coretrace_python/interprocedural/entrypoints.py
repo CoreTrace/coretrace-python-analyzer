@@ -171,9 +171,18 @@ _SETUP_CFG_ELSEWHERE = (
     ("global", "scripts"),
     ("files", "scripts"),
 )
-# A section setuptools reads as ``[options]`` or one of its subsections, by another name:
-# it takes what follows ``options`` and drops the dots before it.
-_MISSPELT_OPTIONS = re.compile(r"options(?!$|\.\w)")
+
+
+def _misspelt(section: str) -> bool:
+    """Whether setuptools takes ``section`` for ``[options]`` or ``[options.entry_points]``,
+    which it names otherwise. It reads what follows ``options`` without the dots before it;
+    older versions drop those after it too, and the word itself wherever it stands."""
+
+    return (
+        section.startswith("options")
+        and section not in ("options", "options.entry_points")
+        and section.replace("options", "").strip(".") in ("", "entry_points")
+    )
 
 
 def _setup_cfg_objects(text: str) -> list[SymbolId]:
@@ -188,7 +197,7 @@ def _setup_cfg_objects(text: str) -> list[SymbolId]:
     # as pbr does: every spelling counts.
     parser.optionxform = str  # type: ignore[assignment, method-assign]
     parser.read_string(text)
-    if any(_MISSPELT_OPTIONS.match(section) for section in parser.sections()) or any(
+    if any(map(_misspelt, parser.sections())) or any(
         parser.get(section, option)
         for section, elsewhere in _SETUP_CFG_ELSEWHERE
         if parser.has_section(section)
