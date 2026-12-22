@@ -1,11 +1,14 @@
 """Integer literals at and beyond the edge of the float range, such as the Diffie-Hellman
-primes of cryptographic code (issue #294): the analysis goes on, and they stay numeric."""
+primes of cryptographic code (issue #294), and those of more digits than Python writes: the
+analysis goes on, and they stay numeric constants."""
 
 from __future__ import annotations
 
 import json
 import sys
 from pathlib import Path
+
+import pytest
 
 from coretrace_python import engine
 from coretrace_python.abstract import Interval, RangeAnalysis
@@ -14,6 +17,12 @@ from coretrace_python.cli import main
 from coretrace_python.findings.refutation import RefutationAnalysis, Status, Verdicts
 from coretrace_python.frontend import build_hir
 from coretrace_python.hir import nodes
+from coretrace_python.interprocedural import (
+    AnalysisWorld,
+    CallArgumentsAnalysis,
+    ConstantArgument,
+    ParameterFact,
+)
 from coretrace_python.ir.model import Call, Symbol
 from coretrace_python.ir.ssa import SSAAnalysis
 from coretrace_python.semantic.symbols import SymbolId
@@ -30,6 +39,9 @@ PLUGINS = Path(__file__).resolve().parent.parent / "src" / "coretrace_python" / 
 BEYOND_FLOATS = 2**1024
 FLOAT_MAX = sys.float_info.max
 INF = float("inf")
+# repr() refuses an integer of more than sys.get_int_max_str_digits() digits, 4300 unless
+# configured, and so does the parser: only a literal in another base than ten is that long.
+UNWRITABLE = hex(10**5000)
 
 OS_SYSTEM = Sink(SymbolId("python.os.system"), TaintKind.COMMAND)
 STDIN = Source(SymbolId("python.builtins.input"), "stdin")
@@ -98,3 +110,38 @@ def test_a_value_computed_from_such_a_literal_cannot_inject() -> None:
     (found,) = verdicts.all()
 
     assert found.status is Status.REFUTED
+
+
+@pytest.mark.parametrize("world", AnalysisWorld)
+@pytest.mark.parametrize(
+    "text",
+    [
+        f"def f(x):\n    return x\n\n\ndef g():\n    return f({UNWRITABLE})\n",
+        f"def f(x):\n    return x\n\n\ndef g():\n    return f(x={UNWRITABLE})\n",
+        f"def f(x={UNWRITABLE}):\n    return x\n\n\ndef g():\n    return f()\n",
+    ],
+    ids=["positional", "keyword", "default"],
+)
+def test_a_project_passing_an_integer_python_does_not_write_is_still_analysed(
+    tmp_path: Path, text: str, world: AnalysisWorld
+) -> None:
+    primes = tmp_path.resolve() / "primes.py"
+    primes.write_text(text, encoding="utf-8")
+    (tmp_path / "app.py").write_text(
+        "import subprocess\n\n\ndef run():\n    subprocess.run(input(), shell=True)\n", encoding="utf-8"
+    )
+
+    analysis = engine.analyze_project(tmp_path, [PLUGINS], world=world)
+
+    assert [finding.rule_id for finding in analysis.findings] == ["command-injection"]
+    f = next(s for s in build_hir(SourceManager().add_source(str(primes), text)).body if isinstance(s, nodes.Function))
+    assert analysis.parameter_facts.fact(f.span, 0) == (None if world is AnalysisWorld.OPEN else ParameterFact(None))
+
+
+def test_an_integer_python_does_not_write_is_recorded_as_a_constant_too_long_to_record() -> None:
+    manager = manager_for(f"def f():\n    os.system({UNWRITABLE}, mode={UNWRITABLE})\n")
+
+    (call,) = manager.get(CallArgumentsAnalysis).calls
+
+    assert call.positional == (ConstantArgument(None),)
+    assert call.keywords == (("mode", ConstantArgument(None)),)
