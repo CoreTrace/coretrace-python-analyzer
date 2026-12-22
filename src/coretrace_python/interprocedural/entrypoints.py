@@ -11,7 +11,7 @@ import re
 import stat
 import tomllib
 import unicodedata
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TypeGuard
 
@@ -74,13 +74,11 @@ def _poetry_script(value: object) -> object:
     raise _UnreadDeclaration("a Poetry script that names no object")
 
 
-# Where hatchling names script files, in its table of ``pyproject.toml`` or in ``hatch.toml``.
-_HATCH_SCRIPTS = ("build", "targets", "wheel", "shared-scripts")
 # Where a ``pyproject.toml`` gives its package script files, which the engine does not
 # read: those of setuptools, hatchling, pdm and uv.
 _PYPROJECT_ELSEWHERE = (
     ("tool", "setuptools", "script-files"),
-    ("tool", "hatch", *_HATCH_SCRIPTS),
+    ("tool", "hatch", "build", "targets", "wheel", "shared-scripts"),
     ("tool", "pdm", "build", "wheel-data", "scripts"),
     ("tool", "uv", "build-backend", "data", "scripts"),
 )
@@ -126,10 +124,9 @@ def _flit_entries(group: object) -> list[object]:
     return entries
 
 
-def _pyproject_objects(text: str) -> list[SymbolId]:
-    """The objects a ``pyproject.toml`` names as entry points, every one of them."""
+def _pyproject_objects(data: Mapping[str, object]) -> list[SymbolId]:
+    """The objects the tables of a ``pyproject.toml`` name as entry points, every one of them."""
 
-    data = tomllib.loads(text)
     dynamic = _table(_at(data, "project")).get("dynamic", [])
     if (
         not isinstance(dynamic, list)
@@ -150,15 +147,6 @@ def _pyproject_objects(text: str) -> list[SymbolId]:
     # Poetry's own scripts alone may be tables.
     entries.extend(_poetry_script(entry) for entry in _entries(_at(data, "tool", "poetry", "scripts")))
     return [_object(entry) for entry in entries]
-
-
-def _hatch_objects(text: str) -> list[SymbolId]:
-    """The objects a ``hatch.toml`` names as entry points: none, as it stands for the
-    ``[tool.hatch]`` of the ``pyproject.toml``, but it may name script files."""
-
-    if _holds(tomllib.loads(text), *_HATCH_SCRIPTS):
-        raise _UnreadDeclaration("script files")
-    return []
 
 
 # The options of a ``setup.cfg`` that hold entry points as text or name the file that
@@ -228,7 +216,12 @@ def declared_entry_points(root: Path) -> tuple[tuple[SymbolId, ...], tuple[str, 
 
     declared: set[SymbolId] = set()
     unreadable: list[str] = []
-    readers = {"pyproject.toml": _pyproject_objects, "hatch.toml": _hatch_objects, "setup.cfg": _setup_cfg_objects}
+    readers: dict[str, Callable[[str], list[SymbolId]]] = {
+        "pyproject.toml": lambda text: _pyproject_objects(tomllib.loads(text)),
+        # It stands for the ``[tool.hatch]`` of the ``pyproject.toml``.
+        "hatch.toml": lambda text: _pyproject_objects({"tool": {"hatch": tomllib.loads(text)}}),
+        "setup.cfg": _setup_cfg_objects,
+    }
     for name, objects in readers.items():
         path = root / name
         try:
