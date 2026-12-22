@@ -1,9 +1,11 @@
 """What an entry point names: ``module`` or ``module:attribute``, then optional extras.
 
-Each part is an identifier. A string written otherwise names nothing the engine can
-read, so what the file declares is unknown and the whole file is unreadable: it used to
-be skipped, the entries beside it being read. A module alone is a reference too, as a
-pytest plugin writes it: the host application may call any function of that module.
+Each part is made of letters, digits and underscores, as what reads the metadata takes
+it: a module that starts with a digit is one, which a host application imports by its
+name. A string written otherwise names nothing the engine can read, so what the file
+declares is unknown and the whole file is unreadable: it used to be skipped, the entries
+beside it being read. A module alone is a reference too, as a pytest plugin writes it:
+the host application may call any function of that module.
 """
 
 from __future__ import annotations
@@ -30,11 +32,14 @@ REFERENCES = {
     " app : main ": "python.app.main",
     "app:main[x]": "python.app.main",
     "app:main [x, y]": "python.app.main",
+    "app:main [x] [y]": "python.app.main",
     "app:App.main": "python.app.App.main",
     "app:main\\n": "python.app.main",
     "app": "python.app",
     "app [x]": "python.app",
     "app.plugin": "python.app.plugin",
+    "app.2x:main": "python.app.__esc_2x.main",
+    "app:1main": "python.app.__esc_1main",
     "app:élan": "python.app.élan",
     "élan.cli:main": "python.élan.cli.main",
     # A project package named ``python``, whose symbols keep the name.
@@ -59,6 +64,8 @@ NOT_REFERENCES = (
     # ``\u03bcmain`` and ``main``, which the file does not name.
     "app:\\u00b5main",
     "app:\\uff4dain",
+    # pip cuts a name at the middle dot, so the script would call ``col``.
+    "app:col·lecció",
     # As the metadata would write them, the end of one entry and another.
     "app:run [x\\nother = app:main\\n]",
     "app\\n:main",
