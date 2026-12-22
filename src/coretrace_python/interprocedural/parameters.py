@@ -481,14 +481,29 @@ def _table(value: object) -> Mapping[str, object]:
     return value
 
 
-def _entry_target(value: object) -> str:
-    """The object an entry names, written as ``module:attribute``: the value itself, or
-    the ``callable`` of a Poetry table."""
+def _reference(value: object) -> str:
+    """``value``, a string: how an entry names an object."""
 
-    target = value.get("callable", "") if isinstance(value, dict) else value
-    if not isinstance(target, str):
-        raise _MalformedDeclaration(f"expected an entry point name, got {type(target).__name__}")
-    return target
+    if not isinstance(value, str):
+        raise _MalformedDeclaration(f"expected an object reference, got {type(value).__name__}")
+    return value
+
+
+def _poetry_script(value: object) -> object:
+    """What names the object of a Poetry script: ``value`` itself or, in a table, its
+    ``callable``, or its ``reference`` when the type is ``console``. No other table does:
+    one of type ``file`` installs a script the engine does not read."""
+
+    if not isinstance(value, dict):
+        return value
+    extras = value.get("extras", [])
+    if isinstance(extras, list) and all(isinstance(extra, str) for extra in extras):
+        named_by = value.keys() - {"extras"}
+        if named_by == {"callable"}:
+            return value["callable"]
+        if named_by == {"reference", "type"} and value["type"] == "console":
+            return value["reference"]
+    raise _MalformedDeclaration("a Poetry script that names no object")
 
 
 def declared_entry_points(root: Path) -> tuple[tuple[SymbolId, ...], tuple[str, ...]]:
@@ -507,11 +522,14 @@ def declared_entry_points(root: Path) -> tuple[tuple[SymbolId, ...], tuple[str, 
             data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
             project = _table(data.get("project", {}))
             poetry = _table(_table(data.get("tool", {})).get("poetry", {}))
-            tables = [project.get("scripts", {}), project.get("gui-scripts", {}), poetry.get("scripts", {})]
+            tables = [project.get("scripts", {}), project.get("gui-scripts", {})]
             for groups in (project.get("entry-points", {}), poetry.get("plugins", {})):
                 tables.extend(_table(groups).values())
+            entries = [entry for table in tables for entry in _table(table).values()]
+            # Poetry's own scripts alone may be tables.
+            entries.extend(_poetry_script(entry) for entry in _table(poetry.get("scripts", {})).values())
             # All or nothing: a file packaging refuses declares nothing it can be read for.
-            declared.extend([_entry_target(value) for table in tables for value in _table(table).values()])
+            declared.extend([_reference(entry) for entry in entries])
         except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError, _MalformedDeclaration):
             unreadable.append("pyproject.toml")
     setup = root / "setup.cfg"
