@@ -291,7 +291,10 @@ MAX_CONSTANT_LENGTH = 64
 def constant_text(value: object) -> str | None:
     """A constant as Python writes it, None when that is longer than ``MAX_CONSTANT_LENGTH``."""
 
-    written = repr(value)
+    try:
+        written = repr(value)
+    except ValueError:  # an integer of more digits than Python writes, 4300 by default
+        return None
     return written if len(written) <= MAX_CONSTANT_LENGTH else None
 
 
