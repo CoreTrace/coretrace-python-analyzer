@@ -594,7 +594,9 @@ def declared_entry_points(root: Path) -> tuple[tuple[SymbolId, ...], tuple[str, 
         if path.is_file():
             try:
                 declared.update(objects(path.read_text(encoding="utf-8")))
-            except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError, configparser.Error, _UnreadDeclaration):
+            # A ``ValueError`` is text that is not UTF-8, not TOML or in no format above, or
+            # an integer of too many digits; tables nested too deep exhaust the stack.
+            except (OSError, ValueError, RecursionError, configparser.Error):
                 unreadable.append(name)
     return tuple(sorted(declared, key=str)), tuple(unreadable)
 
