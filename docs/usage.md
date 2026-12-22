@@ -156,7 +156,9 @@ declare another, when a group of `setup.cfg` holds a percent sign, as an interpo
 (`%(name)s`), and when the file declares entry points or script files where the analyzer does
 not read them: `scripts`, `gui-scripts` or `entry-points` among the `dynamic` fields,
 `entry_points` in the `[options]` of `setup.cfg`, or the script files of setuptools,
-hatchling (in `hatch.toml` too), pdm, uv, Poetry (`type = "file"`) and pbr.
+hatchling (in `hatch.toml` too), pdm, uv, Poetry (`type = "file"`) and pbr. An
+entry point of a package the analyzer does not find leaves every call unknown too: it may
+be a function of the project under another name, as in a package without an `__init__.py`.
 
 Nothing else outside the project's Python files is looked at. Keep the open world when one
 of these calls the project:

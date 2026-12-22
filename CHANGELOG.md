@@ -111,7 +111,8 @@
   a project's own build backend count too. A file is read in full or not at all: one with
   an entry in no such format, `other = {}` included, or with entry points or script files
   declared where they are not read (`dynamic`, `file:`, `script-files`, `hatch.toml`)
-  counts as a file that cannot be analysed, since it may name any function.
+  counts as a file that cannot be analysed, since it may name any function. So may an
+  entry point of a package the analyzer does not find.
 
 ### Dependencies
 

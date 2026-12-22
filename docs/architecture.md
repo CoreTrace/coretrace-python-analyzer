@@ -979,9 +979,9 @@ stage 3, findings
   module or another, decorators and default values included), one whose module is handed
   on, star-imported or reads its own namespace, any function once the project runs text
   or imports a computed name, and, in a closed world, any module-level function once a
-  file cannot be analysed or a packaging file cannot be read in full: each section has its
-  own format, and an entry in no format, or declared elsewhere, leaves the whole file
-  unread (`interprocedural/entrypoints.py`).
+  file cannot be analysed, an entry point names nothing the engine knows or a packaging
+  file cannot be read in full: each section has its own format, and an entry in no format,
+  or declared elsewhere, leaves the whole file unread (`interprocedural/entrypoints.py`).
 - **Cache.** Stage 1 depends on its module alone and is kept under the module's key.
   Stages 2 and 3 run again on every run from all modules, cached or not, so a change to
   a caller re-analyses the caller alone, and changing the world re-analyses nothing.
