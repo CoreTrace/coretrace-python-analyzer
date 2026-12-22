@@ -166,6 +166,19 @@ def test_an_entry_point_that_names_nothing_known_leaves_every_call_unknown_in_bo
         assert closed.fact(span(root, name, "app/cli.py"), 0) is None
 
 
+# Whoever may call the functions of the module cannot call the one nested in ``call``.
+@pytest.mark.parametrize("entry", ['"elsewhere:main"', "{}"])
+def test_an_entry_point_that_is_not_known_leaves_a_nested_function_its_facts(tmp_path: Path, entry: str) -> None:
+    root = project(tmp_path, f"[project.scripts]\nother = {entry}\n")
+    nested = "\n\ndef call():\n    def nested(name):\n        return name\n\n    return nested('app')\n"
+    (root / "app.py").write_text(APP + nested, encoding="utf-8")
+
+    closed = closed_world(root)
+
+    assert closed.fact(span(root, "helper"), 0) is None
+    assert closed.fact(span(root, "nested"), 0) is not None
+
+
 # The engine knows ``app``, and reads none of the modules named below it: one of a
 # directory the analysis skips, a compiled one.
 @pytest.mark.parametrize(
