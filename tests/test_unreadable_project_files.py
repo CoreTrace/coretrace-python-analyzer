@@ -208,3 +208,15 @@ def test_a_policy_or_an_advisory_file_python_cannot_read_is_reported(
 
     assert (note.rule_id, Path(str(note.span.source_id)).name) == ("syntax-error", name)
     assert reason in note.message
+
+
+@pytest.mark.parametrize("name", ["missing.toml", "."])
+def test_a_policy_given_that_is_not_there_is_reported(tmp_path: Path, name: str) -> None:
+    """Without the note, a check that applies none of its rules would look clean."""
+
+    (tmp_path / "app.py").write_text(APPLICATION, encoding="utf-8")
+
+    analysis = engine.analyze_project(tmp_path, [engine.BUNDLED_PLUGINS], policy_file=tmp_path / name)
+
+    (note,) = [f for f in analysis.findings if f.rule_id != "command-injection"]
+    assert (note.rule_id, Path(str(note.span.source_id))) == ("syntax-error", tmp_path / name)
