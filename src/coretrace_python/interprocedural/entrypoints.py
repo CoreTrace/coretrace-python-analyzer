@@ -145,7 +145,7 @@ def _pyproject_objects(text: str) -> list[SymbolId]:
         entries.extend(_flit_entries(group))
     build = _table(_at(data, "build-system"))
     # With a path, the backend is a module of the project, and pip calls its functions.
-    if "backend-path" in build:
+    if build.get("backend-path"):
         entries.append(build.get("build-backend"))
     # Poetry's own scripts alone may be tables.
     entries.extend(_poetry_script(entry) for entry in _entries(_at(data, "tool", "poetry", "scripts")))
