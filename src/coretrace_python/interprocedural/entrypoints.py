@@ -1,7 +1,7 @@
 """The entry points a project's packaging declares, which something outside it calls.
 
-``declared_entry_points`` reads ``pyproject.toml`` and ``setup.cfg`` as the packaging
-tools do, each section in its own format, and each file in full or not at all.
+``declared_entry_points`` reads ``pyproject.toml``, ``hatch.toml`` and ``setup.cfg`` as the
+packaging tools do, each section in its own format, and each file in full or not at all.
 """
 
 from __future__ import annotations
@@ -71,16 +71,19 @@ def _poetry_script(value: object) -> object:
     raise _UnreadDeclaration("a Poetry script that names no object")
 
 
+# Where hatchling names script files, in its table of ``pyproject.toml`` or in ``hatch.toml``.
+_HATCH_SCRIPTS = ("build", "targets", "wheel", "shared-scripts")
 # Where a ``pyproject.toml`` gives its package entry points or script files the engine does
 # not read: the tables of flit before its version 4, which also read ``entry_points.txt``,
-# and the script files of setuptools, hatchling and pdm.
+# and the script files of setuptools, hatchling, pdm and uv.
 _PYPROJECT_ELSEWHERE = (
     ("tool", "flit", "metadata"),
     ("tool", "flit", "scripts"),
     ("tool", "flit", "entrypoints"),
     ("tool", "setuptools", "script-files"),
-    ("tool", "hatch", "build", "targets", "wheel", "shared-scripts"),
+    ("tool", "hatch", *_HATCH_SCRIPTS),
     ("tool", "pdm", "build", "wheel-data", "scripts"),
+    ("tool", "uv", "build-backend", "data", "scripts"),
 )
 # The fields of ``[project]`` that declare entry points. A ``dynamic`` one is left to the
 # build backend, which may add to the entries listed.
@@ -132,6 +135,15 @@ def _pyproject_objects(text: str) -> list[SymbolId]:
     # Poetry's own scripts alone may be tables.
     entries.extend(_poetry_script(entry) for entry in _entries(_at(data, "tool", "poetry", "scripts")))
     return [_object(entry) for entry in entries]
+
+
+def _hatch_objects(text: str) -> list[SymbolId]:
+    """The objects a ``hatch.toml`` names as entry points: none, as it stands for the
+    ``[tool.hatch]`` of the ``pyproject.toml``, but it may name script files."""
+
+    if _holds(tomllib.loads(text), *_HATCH_SCRIPTS):
+        raise _UnreadDeclaration("script files")
+    return []
 
 
 # The options of a ``setup.cfg`` that hold entry points as text or name the file that
@@ -191,7 +203,8 @@ def declared_entry_points(root: Path) -> tuple[tuple[SymbolId, ...], tuple[str, 
 
     declared: set[SymbolId] = set()
     unreadable: list[str] = []
-    for name, objects in (("pyproject.toml", _pyproject_objects), ("setup.cfg", _setup_cfg_objects)):
+    readers = {"pyproject.toml": _pyproject_objects, "hatch.toml": _hatch_objects, "setup.cfg": _setup_cfg_objects}
+    for name, objects in readers.items():
         path = root / name
         if path.is_file():
             try:
