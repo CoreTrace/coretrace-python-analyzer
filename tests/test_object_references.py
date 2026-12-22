@@ -228,6 +228,31 @@ def test_an_entry_point_that_is_an_attribute_of_a_function_names_the_function_in
     assert closed.fact(span(root, "helper"), 0) is not None
 
 
+@pytest.mark.parametrize(
+    ("pyproject", "importer"),
+    [
+        ('[project.entry-points.pytest11]\nother = "plugin"\n', "plugin"),
+        ('[project.entry-points.pytest11]\nother = "package"\n', "package.hooks"),
+        ('[build-system]\nrequires = []\nbuild-backend = "plugin"\nbackend-path = ["."]\n', "plugin"),
+    ],
+    ids=["a plugin", "a package of plugins", "a build backend"],
+)
+def test_a_module_named_alone_makes_the_functions_it_imports_unknown_in_both_worlds(
+    tmp_path: Path, pyproject: str, importer: str
+) -> None:
+    root = project(tmp_path, pyproject)
+    (root / "package").mkdir()
+    (root / "package" / "__init__.py").write_text("", encoding="utf-8")
+    (root / f"{importer.replace('.', '/')}.py").write_text("from app import main\n", encoding="utf-8")
+
+    opened = engine.analyze_project(root, []).parameter_facts
+    closed = closed_world(root)
+
+    assert opened.reason(span(root, "main")) == OPEN
+    assert closed.reason(span(root, "main")) == f"imported by {importer}, which is handed on in the packaging"
+    assert closed.fact(span(root, "helper"), 0) is not None
+
+
 def test_an_entry_point_of_a_package_named_python_names_its_function(tmp_path: Path) -> None:
     root = project(tmp_path, '[project.scripts]\napp = "python.cli:main"\n', "python/cli.py")
     (root / "python" / "__init__.py").write_text("", encoding="utf-8")
