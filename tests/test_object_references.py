@@ -166,6 +166,45 @@ def test_an_entry_point_that_names_nothing_known_leaves_every_call_unknown_in_bo
         assert closed.fact(span(root, name, "app/cli.py"), 0) is None
 
 
+# The engine knows ``app``, and reads none of the modules named below it: one of a
+# directory the analysis skips, a compiled one.
+@pytest.mark.parametrize(
+    ("package", "reference", "lost"),
+    [
+        ("", "app.build.cli:main", "app.build.cli.main"),
+        ("", "app.compiled:main", "app.compiled.main"),
+        ("", "app.compiled", "app.compiled"),
+        ("from app.compiled import main\n", "app:main", "app.main"),
+        ("import app.core as main\n", "app:main.cli", "app.main.cli"),
+        ("from app import main\n", "app:main", "app.main"),
+    ],
+)
+def test_an_entry_point_a_known_package_does_not_hold_leaves_every_call_unknown_in_both_worlds(
+    tmp_path: Path, package: str, reference: str, lost: str
+) -> None:
+    root = project(tmp_path, f'[project.scripts]\nother = "{reference}"\n', "app/core.py")
+    (root / "app" / "__init__.py").write_text(package, encoding="utf-8")
+
+    opened = engine.analyze_project(root, []).parameter_facts
+    closed = closed_world(root)
+
+    for name in ("main", "helper"):
+        assert opened.reason(span(root, name, "app/core.py")) == OPEN
+        assert closed.reason(span(root, name, "app/core.py")) == f"the entry point python.{lost} names nothing known"
+
+
+# Which of the two the packaging installs is not known.
+def test_an_entry_point_only_one_of_two_modules_of_its_name_holds_leaves_every_call_unknown(tmp_path: Path) -> None:
+    root = project(tmp_path, '[project.scripts]\nother = "app:App.main"\n', "lib/app.py")
+    (root / "lib" / "app.py").write_text(APP + "class App:\n    pass\n", encoding="utf-8")
+    (root / "tools").mkdir()
+    (root / "tools" / "app.py").write_text("", encoding="utf-8")
+
+    closed = closed_world(root)
+
+    assert closed.reason(span(root, "helper", "lib/app.py")) == "the entry point python.app.App.main names nothing known"
+
+
 @pytest.mark.parametrize("bound", ["class App:\n    pass\n", "App = object()\n"])
 def test_an_entry_point_within_what_a_module_binds_leaves_the_other_functions_their_facts(tmp_path: Path, bound: str) -> None:
     root = project(tmp_path, '[project.scripts]\nother = "app.core:App.main"\n', "app/core.py")
