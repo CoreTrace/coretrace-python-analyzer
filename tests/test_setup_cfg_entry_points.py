@@ -26,6 +26,7 @@ APP = "def main(argv=None):\n    return argv\n\n\ndef helper(name):\n    return 
 OPTIONS = "[metadata]\nname = app\n\n[options]\npackages = find:\n"
 GROUPS = OPTIONS + "\n[options.entry_points]\n"
 SCRIPTS = GROUPS + "console_scripts =\n    valid = app:run\n"
+PBR = "[metadata]\nname = app\n\n[files]\npackages = app\n\n[entry_points]\n"
 
 # Each declares ``app:main``, and nothing else.
 MAIN = {
@@ -51,7 +52,8 @@ MAIN = {
     "extras whose names differ by case": OPTIONS
     + "\n[options.extras_require]\nPDF = reportlab\npdf = reportlab\n\n[options.entry_points]\nconsole_scripts =\n    other = app:main\n",
     "options left empty": OPTIONS + "scripts =\nentry_points =\n" + GROUPS.removeprefix(OPTIONS) + "console_scripts =\n    other = app:main\n",
-    "the section of pbr": "[metadata]\nname = app\n\n[files]\npackages = app\n\n[entry_points]\nconsole_scripts =\n    other = app:main\n",
+    "the section of pbr": PBR + "console_scripts =\n    other = app:main\n",
+    "a comma within extras on a single line, with pbr": PBR + "console_scripts = other = app:main [a, b]\n",
 }
 UNREADABLE = {
     "a name alone": SCRIPTS + "    other\n",
@@ -62,6 +64,7 @@ UNREADABLE = {
     "a comment after the object": SCRIPTS + "    other = app:main  # The command.\n",
     "a semicolon after the equals sign": GROUPS + "console_scripts = ; The command line.\n    other = app:main\n",
     "a comma within extras on a single line": GROUPS + "console_scripts = other = app:main [a, b]\n",
+    "entries separated by commas, with pbr": PBR + "console_scripts = valid = app:run, other = app:main\n",
     "a percent sign": SCRIPTS + "    100% = app:main\n",
     # Interpolations nested in one another take exponential time: none is expanded.
     "an interpolated group": GROUPS + "app.plugins = other = app:main\nconsole_scripts = %(app.plugins)s\n",
