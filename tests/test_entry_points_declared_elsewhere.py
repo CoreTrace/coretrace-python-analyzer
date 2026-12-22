@@ -36,6 +36,8 @@ ELSEWHERE = {
     + SCRIPTS
     + "\n[tool.pdm.build.wheel-data]\nscripts = ['bin/tool']\n",
     "script files of uv": "[project]\nname = 'app'\n" + SCRIPTS + "\n[tool.uv.build-backend]\ndata = { scripts = 'bin' }\n",
+    # The empty path is the project's own directory.
+    "every file as a script of uv": "[project]\nname = 'app'\n" + SCRIPTS + "\n[tool.uv.build-backend]\ndata = { scripts = '' }\n",
 }
 LISTED = {
     "another field left to the backend": "[project]\nname = 'app'\ndynamic = ['version', 'dependencies']\n" + SCRIPTS,
