@@ -553,35 +553,49 @@ def _pyproject_objects(text: str) -> list[SymbolId]:
     return [_object(entry) for entry in entries]
 
 
+# The options of a ``setup.cfg`` that hold entry points as text or name the file that
+# does, and those that list script files.
+_SETUP_CFG_ELSEWHERE = (
+    ("options", "entry_points"),
+    ("options", "entry-points"),
+    ("options", "scripts"),
+    ("files", "scripts"),
+)
+
+
+def _setup_cfg_objects(text: str) -> list[SymbolId]:
+    """The objects a ``setup.cfg`` names as entry points, every one of them. A group of
+    setuptools or pbr holds a ``name = object`` entry a line, or entries separated by
+    commas on a single line."""
+
+    parser = configparser.ConfigParser()
+    parser.read_string(text)
+    if any(parser.get(section, option, fallback="").strip() for section, option in _SETUP_CFG_ELSEWHERE):
+        raise _UnreadDeclaration("entry points the file does not list")
+    sections = [parser[name] for name in ("options.entry_points", "entry_points") if parser.has_section(name)]
+    groups = [group for section in sections for group in section.values()]
+    entries = [entry for group in groups for entry in (group.splitlines() if "\n" in group else group.split(","))]
+    return [_object(entry.partition("=")[2]) for entry in entries if entry.strip()]
+
+
 def declared_entry_points(root: Path) -> tuple[tuple[SymbolId, ...], tuple[str, ...]]:
     """The objects the packaging at ``root`` declares as entry points, which the
     interpreter or a host application calls (``pyproject.toml``: ``[project.scripts]``,
     ``[project.gui-scripts]``, ``[project.entry-points]``, Poetry's ``scripts`` and
-    ``plugins``; ``setup.cfg``: ``[options.entry_points]``), and the packaging files that
-    could not be read, which may declare any. A ``pyproject.toml`` whose entry points are
-    not tables of names, valid TOML as it may be, is one: packaging refuses it."""
+    ``plugins``; ``setup.cfg``: ``[options.entry_points]``, pbr's ``[entry_points]``), and
+    the packaging files that could not be read in full, which may declare any. A file is
+    read in full or not at all: what packaging refuses, or takes from elsewhere, says
+    nothing of what may call the project, the entries beside it included."""
 
     declared: set[SymbolId] = set()
     unreadable: list[str] = []
-    pyproject = root / "pyproject.toml"
-    if pyproject.is_file():
-        try:
-            # All or nothing: a file packaging refuses declares nothing it can be read for.
-            declared.update(_pyproject_objects(pyproject.read_text(encoding="utf-8")))
-        except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError, _UnreadDeclaration):
-            unreadable.append("pyproject.toml")
-    setup = root / "setup.cfg"
-    if setup.is_file():
-        parser = configparser.ConfigParser()
-        try:
-            parser.read_string(setup.read_text(encoding="utf-8"))
-        except (OSError, UnicodeDecodeError, configparser.Error):
-            unreadable.append("setup.cfg")
-        else:
-            if parser.has_section("options.entry_points"):
-                for value in parser["options.entry_points"].values():
-                    named = (_named(line) for line in value.splitlines())
-                    declared.update(symbol for symbol in named if symbol is not None)
+    for name, objects in (("pyproject.toml", _pyproject_objects), ("setup.cfg", _setup_cfg_objects)):
+        path = root / name
+        if path.is_file():
+            try:
+                declared.update(objects(path.read_text(encoding="utf-8")))
+            except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError, configparser.Error, _UnreadDeclaration):
+                unreadable.append(name)
     return tuple(sorted(declared, key=str)), tuple(unreadable)
 
 
