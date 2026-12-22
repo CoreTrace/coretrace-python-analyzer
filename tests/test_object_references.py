@@ -6,6 +6,9 @@ name. A string written otherwise names nothing the engine can read, so what the 
 declares is unknown and the whole file is unreadable: it used to be skipped, the entries
 beside it being read. A module alone is a reference too, as a pytest plugin writes it:
 the host application may call any function of that module.
+
+An entry point that names nothing of the project, by the names the engine gives its
+modules, may still be one of its functions, by the name the packaging gives them.
 """
 
 from __future__ import annotations
@@ -146,6 +149,30 @@ def test_a_plugin_that_is_a_module_of_a_package_named_python_makes_its_functions
 
     for name in ("main", "helper"):
         assert closed.reason(span(root, name, "python/cli.py")) == "its module is handed on in the packaging"
+
+
+# The package may be installed under another name than its directory's.
+@pytest.mark.parametrize("reference", ["installed.cli:main", "installed.cli", "elsewhere:main"])
+def test_an_entry_point_that_names_nothing_known_leaves_every_call_unknown_in_both_worlds(tmp_path: Path, reference: str) -> None:
+    root = project(tmp_path, f'[project.scripts]\nvalid = "cli:run"\nother = "{reference}"\n', "app/cli.py")
+
+    opened = engine.analyze_project(root, []).parameter_facts
+    closed = closed_world(root)
+
+    (lost,) = set(declared_entry_points(root)[0]) - {SymbolId("python.cli.run")}
+    for name in ("main", "helper"):
+        assert opened.reason(span(root, name, "app/cli.py")) == OPEN
+        assert closed.reason(span(root, name, "app/cli.py")) == f"the entry point {lost} names nothing known"
+        assert closed.fact(span(root, name, "app/cli.py"), 0) is None
+
+
+def test_an_entry_point_within_a_known_module_leaves_the_other_functions_their_facts(tmp_path: Path) -> None:
+    root = project(tmp_path, '[project.scripts]\nother = "app:App.main"\n')
+
+    closed = closed_world(root)
+
+    assert closed.fact(span(root, "main"), 0) is None
+    assert closed.fact(span(root, "helper"), 0) is not None
 
 
 def test_an_entry_point_of_a_package_named_python_names_its_function(tmp_path: Path) -> None:

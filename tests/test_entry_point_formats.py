@@ -254,6 +254,8 @@ def test_a_valid_poetry_script_is_the_only_function_it_makes_unknown(tmp_path: P
         (SCRIPTS, "{}", False),
         (SCRIPTS, "{ callable = 'app:main' }", False),
         (SCRIPTS, "'app:unpack'", False),
+        # Another name of the same function, as far as the engine can tell.
+        (SCRIPTS, "'package.app:unpack'", False),
     ],
 )
 def test_a_closed_world_withdraws_a_finding_only_when_the_file_is_read(
