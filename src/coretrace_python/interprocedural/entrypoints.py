@@ -97,12 +97,13 @@ def _at(table: object, *keys: str) -> object:
 
 
 def _holds(table: object, *keys: str) -> bool:
-    """Whether ``table`` holds anything at the path ``keys``. A path another tool gives a
-    value of its own (``[tool.pdm] build = "build.py"``) leads nowhere."""
+    """Whether ``table`` holds anything at the path ``keys``, an empty string included: to
+    uv, it is the project's own directory. A path through a value of another kind leads
+    nowhere: an older pdm had a build script where a table now is."""
 
     for key in keys:
         table = table.get(key) if isinstance(table, dict) else None
-    return bool(table)
+    return table not in (None, [], {})
 
 
 def _entries(table: object) -> list[object]:
