@@ -158,10 +158,18 @@ not read them: `scripts`, `gui-scripts` or `entry-points` among the `dynamic` fi
 `entry_points` in the `[options]` of `setup.cfg`, or the script files of setuptools,
 hatchling (in `hatch.toml` too), pdm, uv, Poetry (`type = "file"`) and pbr.
 
-Nothing else outside the project's Python files is looked at. The packaging of a project
-below the root, a script without the `.py` extension, a notebook, a task runner or a
-Makefile may call the project too, and so may a `setup.py` that takes its entry points from
-a text of several lines or from a file: keep the open world when one of them does.
+Nothing else outside the project's Python files is looked at. Keep the open world when one
+of these calls the project:
+
+- the packaging of a directory above the one given to `--check` or below it: a run on
+  `src/` alone does not see the `pyproject.toml` beside it;
+- a script without the `.py` extension, installed as a data file or not, or a notebook;
+- a task runner, a Makefile, or the configuration of a server or of a tool, such as
+  `gunicorn "app:create()"` or a local plugin of flake8;
+- the build, when code it runs adds entry points or script files: a hook of hatchling, pdm
+  or pbr, a command class of setuptools, or a `setup.py` in which they are not each a string
+  `"name = module:object"`, the name made of letters, digits, `_`, `.` and `-`, the object of
+  names that start with an unaccented letter or `_`.
 
 ## Rules
 
