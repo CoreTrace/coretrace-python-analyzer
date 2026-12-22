@@ -30,6 +30,12 @@ ELSEWHERE = {
     "scripts listed that the backend may add to": "[project]\nname = 'app'\ndynamic = ['scripts']\n" + SCRIPTS,
     "a dynamic that is not an array": "[project]\nname = 'app'\ndynamic = 'scripts'\n" + SCRIPTS,
     "script files of setuptools": "[project]\nname = 'app'\n" + SCRIPTS + "\n[tool.setuptools]\nscript-files = ['bin/tool']\n",
+    "script files of hatchling": "[project]\nname = 'app'\n"
+    + SCRIPTS
+    + "\n[tool.hatch.build.targets.wheel.shared-scripts]\n'bin/tool' = 'tool'\n",
+    "script files of pdm": "[project]\nname = 'app'\n"
+    + SCRIPTS
+    + "\n[tool.pdm.build.wheel-data]\nscripts = ['bin/tool']\n",
     "scripts of flit before its version 4": "[tool.flit.metadata]\nmodule = 'app'\n\n[tool.flit.scripts]\napp = 'app:main'\n",
     "plugins of flit before its version 4": "[tool.flit.entrypoints.'app.plugins']\napp = 'app:main'\n",
     "the entry_points.txt of flit before its version 4": "[tool.flit.metadata]\nmodule = 'app'\n",
@@ -37,6 +43,12 @@ ELSEWHERE = {
 LISTED = {
     "another field left to the backend": "[project]\nname = 'app'\ndynamic = ['version', 'dependencies']\n" + SCRIPTS,
     "no script file": "[project]\nname = 'app'\n" + SCRIPTS + "\n[tool.setuptools]\npackages = ['app']\nscript-files = []\n",
+    "data files of hatchling": "[project]\nname = 'app'\n"
+    + SCRIPTS
+    + "\n[tool.hatch.build.targets.wheel.shared-data]\n'app.1' = 'share/man/man1/app.1'\n",
+    "data files of pdm": "[project]\nname = 'app'\n"
+    + SCRIPTS
+    + "\n[tool.pdm.build.wheel-data]\ndata = ['app.1']\n",
     "flit since its version 4": "[project]\nname = 'app'\n" + SCRIPTS + "\n[tool.flit.module]\nname = 'app'\n",
 }
 
