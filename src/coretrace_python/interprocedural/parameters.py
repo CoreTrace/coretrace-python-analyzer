@@ -553,9 +553,32 @@ class _Project:
             modules |= self.module_symbols.get(spelling, set())
         if functions or modules:
             return frozenset(functions), frozenset(modules), False
+        return frozenset(), frozenset(), self._module_part(symbol) is not None
+
+    def _module_part(self, symbol: SymbolId) -> tuple[SymbolId, str] | None:
+        """The longest name of a module ``symbol`` lies in, its imports followed, and the
+        name it goes on with there."""
+
         parts = self.spellings(symbol)[-1].canonical_name.split(".")
-        inside = any(SymbolId(".".join(parts[:end])) in self.module_symbols for end in range(2, len(parts)))
-        return frozenset(), frozenset(), inside
+        for end in range(len(parts) - 1, 1, -1):
+            module = SymbolId(".".join(parts[:end]))
+            if module in self.module_symbols:
+                return module, parts[end]
+        return None
+
+    def holds(self, symbol: SymbolId) -> bool:
+        """Whether ``symbol`` names something of the project: a function, a module, or
+        what lies in a name its module binds itself. A name the module does not bind, or
+        imports from where nothing is known, may be in a file the engine did not read."""
+
+        functions, modules, _ = self.resolve(symbol)
+        if functions or modules:
+            return True
+        part = self._module_part(symbol)
+        if part is None:
+            return False
+        bindings = [self.modules[module].scopes.module_scope.bindings.get(part[1]) for module in self.module_symbols[part[0]]]
+        return all(binding is not None and binding.kind is not BindingKind.IMPORT for binding in bindings)
 
     def submodules(self, modules: Iterable[str]) -> set[str]:
         """``modules`` and every module below one of them, by the names they are known by."""
@@ -608,7 +631,7 @@ def parameter_facts(
 
     project = _Project(modules)
     entry_points = sorted(entry_points, key=str)
-    lost = [symbol for symbol in entry_points if not any(project.resolve(symbol))]
+    lost = [symbol for symbol in entry_points if not project.holds(symbol)]
     reasons: dict[_Key, str] = {}
 
     def unknown(keys: Iterable[_Key], reason: str) -> None:

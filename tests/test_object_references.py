@@ -166,13 +166,16 @@ def test_an_entry_point_that_names_nothing_known_leaves_every_call_unknown_in_bo
         assert closed.fact(span(root, name, "app/cli.py"), 0) is None
 
 
-def test_an_entry_point_within_a_known_module_leaves_the_other_functions_their_facts(tmp_path: Path) -> None:
-    root = project(tmp_path, '[project.scripts]\nother = "app:App.main"\n')
+@pytest.mark.parametrize("bound", ["class App:\n    pass\n", "App = object()\n"])
+def test_an_entry_point_within_what_a_module_binds_leaves_the_other_functions_their_facts(tmp_path: Path, bound: str) -> None:
+    root = project(tmp_path, '[project.scripts]\nother = "app.core:App.main"\n', "app/core.py")
+    (root / "app" / "__init__.py").write_text("", encoding="utf-8")
+    (root / "app" / "core.py").write_text(APP + bound, encoding="utf-8")
 
     closed = closed_world(root)
 
-    assert closed.fact(span(root, "main"), 0) is None
-    assert closed.fact(span(root, "helper"), 0) is not None
+    assert closed.fact(span(root, "main", "app/core.py"), 0) is None
+    assert closed.fact(span(root, "helper", "app/core.py"), 0) is not None
 
 
 def test_an_entry_point_of_a_package_named_python_names_its_function(tmp_path: Path) -> None:
