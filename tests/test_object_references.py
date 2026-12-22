@@ -56,6 +56,10 @@ NOT_REFERENCES = (
     "app:main.",
     "app:main [x",
     "app:main [x] y",
+    # Python reads the names of a script in normal form (NFKC), so it would call
+    # ``\u03bcmain`` and ``main``, which the file does not name.
+    "app:\\u00b5main",
+    "app:\\uff4dain",
     # As the metadata would write them, the end of one entry and another.
     "app:run [x\\nother = app:main\\n]",
     "app\\n:main",
