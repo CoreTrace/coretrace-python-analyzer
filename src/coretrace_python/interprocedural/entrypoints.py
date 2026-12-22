@@ -86,6 +86,15 @@ def _at(table: object, *keys: str) -> object:
     return table
 
 
+def _holds(table: object, *keys: str) -> bool:
+    """Whether ``table`` holds anything at the path ``keys``. A path another tool gives a
+    value of its own (``[tool.pdm] build = "build.py"``) leads nowhere."""
+
+    for key in keys:
+        table = table.get(key) if isinstance(table, dict) else None
+    return bool(table)
+
+
 def _pyproject_objects(text: str) -> list[SymbolId]:
     """The objects a ``pyproject.toml`` names as entry points, every one of them."""
 
@@ -94,7 +103,7 @@ def _pyproject_objects(text: str) -> list[SymbolId]:
     if (
         not isinstance(dynamic, list)
         or any(field in dynamic for field in _ENTRY_POINT_FIELDS)
-        or any(_at(data, *keys) for keys in _PYPROJECT_ELSEWHERE)
+        or any(_holds(data, *keys) for keys in _PYPROJECT_ELSEWHERE)
     ):
         raise _UnreadDeclaration("entry points the file does not list")
     tables = [_at(data, "project", "scripts"), _at(data, "project", "gui-scripts")]
