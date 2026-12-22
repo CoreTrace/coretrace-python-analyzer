@@ -603,9 +603,12 @@ def parameter_facts(
     """The facts of the parameters of every function of ``modules``, the analysed
     modules of a project by their engine names. ``unanalysed`` are the project files the
     engine could not analyse, which may call anything; ``entry_points`` the functions
-    and modules the packaging of the project names."""
+    and modules the packaging of the project names. One that names nothing here may be a
+    function the engine knows by another name, so it may be any of them."""
 
     project = _Project(modules)
+    entry_points = sorted(entry_points, key=str)
+    lost = [symbol for symbol in entry_points if not any(project.resolve(symbol))]
     reasons: dict[_Key, str] = {}
 
     def unknown(keys: Iterable[_Key], reason: str) -> None:
@@ -627,6 +630,8 @@ def parameter_facts(
             unknown([key], "open world: code outside the project may call it")
         elif parent.kind is ScopeKind.MODULE and unanalysed:
             unknown([key], f"{unanalysed[0]} could not be analysed")
+        elif parent.kind is ScopeKind.MODULE and lost:
+            unknown([key], f"the entry point {lost[0]} names nothing known")
     for module in sorted(modules):
         calls = modules[module]
         if calls.arguments.dynamic:
@@ -647,7 +652,7 @@ def parameter_facts(
             last = symbol.canonical_name.rpartition(".")[2]
             unknown(sorted(project.by_name.get(last, ())), f"an unresolved reference in {module} may name it")
 
-    for symbol in sorted(entry_points, key=str):
+    for symbol in entry_points:
         referenced(symbol, "the packaging", inspected=False, label="named by an entry point of the package")
     for module in sorted(modules):
         calls = modules[module]
