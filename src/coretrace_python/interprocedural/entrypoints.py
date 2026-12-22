@@ -119,7 +119,8 @@ _SETUP_CFG_ELSEWHERE = (
 def _setup_cfg_objects(text: str) -> list[SymbolId]:
     """The objects a ``setup.cfg`` names as entry points, every one of them. A group of
     setuptools or pbr holds a ``name = object`` entry a line, or entries separated by
-    commas on a single line."""
+    commas on a single line. The parser drops a comment that is a line of the file; one
+    that follows the equals sign of the group or a comma is left for this to drop."""
 
     parser = configparser.ConfigParser()
     parser.read_string(text)
@@ -128,7 +129,8 @@ def _setup_cfg_objects(text: str) -> list[SymbolId]:
     sections = [parser[name] for name in ("options.entry_points", "entry_points") if parser.has_section(name)]
     groups = [group for section in sections for group in section.values()]
     entries = [entry for group in groups for entry in (group.splitlines() if "\n" in group else group.split(","))]
-    return [_object(entry.partition("=")[2]) for entry in entries if entry.strip()]
+    lines = [line.strip() for entry in entries for line in entry.splitlines()]
+    return [_object(line.partition("=")[2]) for line in lines if line and not line.startswith("#")]
 
 
 def declared_entry_points(root: Path) -> tuple[tuple[SymbolId, ...], tuple[str, ...]]:
