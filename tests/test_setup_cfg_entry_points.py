@@ -33,6 +33,7 @@ PBR = "[metadata]\nname = app\n\n[files]\npackages = app\n\n[entry_points]\n"
 MAIN = {
     "a line": GROUPS + "console_scripts =\n    other = app:main\n",
     "a single line": GROUPS + "console_scripts = other = app:main\n",
+    "lines that end with a carriage return": (GROUPS + "console_scripts =\n    other = app:main\n").replace("\n", "\r"),
     "a colon after the group": GROUPS + "console_scripts:\n    other = app:main\n",
     "no space around the equals sign": GROUPS + "console_scripts =\n    other=app:main\n",
     "spaces around the colon": GROUPS + "console_scripts =\n    other = app : main\n",
