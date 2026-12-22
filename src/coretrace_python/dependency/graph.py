@@ -371,8 +371,8 @@ def _parse_toml(source: SourceFile, extract: Any, dependents: Any = None) -> Dep
     found: dict[str, Requirement] = {}
     for requirement in extract(data, source, refused):
         found[requirement.name] = requirement
-    errors = tuple(f"{source.source_id}: {reason}" for reason in refused[:1])
-    return DependencyGraph(found, errors, None if dependents is None else dependents(data))
+    required_by = None if dependents is None else dependents(data, refused)
+    return DependencyGraph(found, tuple(f"{source.source_id}: {reason}" for reason in refused[:1]), required_by)
 
 
 _Kind = TypeVar("_Kind", dict[str, Any], list[Any], str)
@@ -446,15 +446,25 @@ def _poetry_specifier(spec: object, where: str, refused: list[str]) -> str:
     return "" if specifier == "*" else specifier
 
 
+def _packages(data: Mapping[str, Any], refused: list[str]) -> Iterator[tuple[int, dict[str, Any], str]]:
+    """Every package of a lock file: its index, its table and its name."""
+
+    for index, entry in enumerate(_of(list, data.get("package", []), "package", refused)):
+        package = _of(dict, entry, f"package[{index}]", refused)
+        name = _of(str, package.get("name"), f"package[{index}].name", refused)
+        if name:
+            yield index, package, name
+
+
 def _lock_requirements(data: Mapping[str, Any], source: SourceFile, refused: list[str]) -> list[Requirement]:
     """The packages a lock file pins, each located at the ``name`` of its own
     ``[[package]]`` entry, which the position component checks."""
 
     found: list[Requirement] = []
     positions = TomlPositions(source.text)
-    for index, package in enumerate(data.get("package", []) or []):
-        name, version = package.get("name"), package.get("version")
-        if not isinstance(name, str) or not isinstance(version, str):
+    for index, package, name in _packages(data, refused):
+        version = _of(str, package.get("version", ""), f"package[{index}].version", refused)
+        if not version:  # uv leaves out a version that code of the project gives
             continue
         path = ("package", index, "name")
         place = positions.locate(path, name)
@@ -469,50 +479,47 @@ def _lock_requirements(data: Mapping[str, Any], source: SourceFile, refused: lis
     return found
 
 
-def _lock_dependents(data: Mapping[str, Any]) -> dict[str, frozenset[str]]:
+def _lock_dependents(data: Mapping[str, Any], refused: list[str]) -> dict[str, frozenset[str]]:
     """For every package a lock file lists or requires, the other locked packages that
     require it, optional extras and development groups included. The project's own
     packages — uv's editable or virtual sources inside the project — are not others."""
 
     dependents: dict[str, set[str]] = {}
-    for package in data.get("package", []) or []:
-        name = package.get("name")
-        if not isinstance(name, str):
-            continue
+    for index, package, name in _packages(data, refused):
         dependents.setdefault(normalize(name), set())
-        own = _is_project_package(package)
-        for dependency in _locked_dependencies(package):
+        own = _is_project_package(package, f"package[{index}].source", refused)
+        for dependency in _locked_dependencies(package, f"package[{index}]", refused):
             found = dependents.setdefault(dependency, set())
             if not own:
                 found.add(normalize(name))
     return {name: frozenset(found) for name, found in dependents.items()}
 
 
-def _locked_dependencies(package: Mapping[str, Any]) -> Iterator[str]:
-    declared = package.get("dependencies") or []
-    if isinstance(declared, Mapping):  # poetry.lock: ``name = specifier``, optional ones too
-        yield from (normalize(str(name)) for name in declared)
+def _locked_dependencies(package: Mapping[str, Any], where: str, refused: list[str]) -> Iterator[str]:
+    declared = package.get("dependencies", [])
+    if isinstance(declared, dict):  # poetry.lock: ``name = specifier``, optional ones too
+        yield from map(normalize, declared)
         return
-    groups = (
-        declared,
-        *(package.get("optional-dependencies") or {}).values(),
-        *(package.get("dev-dependencies") or {}).values(),
-    )
-    for group in groups:
-        for entry in group or []:
-            if isinstance(entry, Mapping) and isinstance(entry.get("name"), str):
-                yield normalize(entry["name"])
+    arrays = {f"{where}.dependencies": declared}
+    for section in ("optional-dependencies", "dev-dependencies"):
+        for group, entries in _of(dict, package.get(section, {}), f"{where}.{section}", refused).items():
+            arrays[f"{where}.{section}.{group}"] = entries
+    for array, entries in arrays.items():
+        for index, entry in enumerate(_of(list, entries, array, refused)):
+            dependency = _of(dict, entry, f"{array}[{index}]", refused)
+            name = _of(str, dependency.get("name"), f"{array}[{index}].name", refused)
+            if name:
+                yield normalize(name)
 
 
-def _is_project_package(package: Mapping[str, Any]) -> bool:
-    source = package.get("source")
-    if not isinstance(source, Mapping):
-        return False
-    path = source.get("editable", source.get("virtual"))
-    if not isinstance(path, str):
-        return False
-    location = PurePosixPath(path)
-    return not location.is_absolute() and ".." not in location.parts
+def _is_project_package(package: Mapping[str, Any], where: str, refused: list[str]) -> bool:
+    source = _of(dict, package.get("source", {}), where, refused)
+    for kind in ("editable", "virtual"):
+        if kind in source:
+            path = _of(str, source[kind], f"{where}.{kind}", refused)
+            location = PurePosixPath(path)
+            return bool(path) and not location.is_absolute() and ".." not in location.parts
+    return False
 
 
 class DependencyAnalysis(Analysis[DependencyGraph]):
