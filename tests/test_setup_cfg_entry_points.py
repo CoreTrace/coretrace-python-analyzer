@@ -42,6 +42,7 @@ MAIN = {
     "a name with a space": GROUPS + "console_scripts =\n    the other = app:main\n",
     "a name with a plus sign": GROUPS + "console_scripts =\n    c++other = app:main\n",
     "a name with a colon": GROUPS + "app.plugins =\n    a:b = app:main\n",
+    "an interpolation in another section": SCRIPTS.replace("app:run", "app:main") + "\n[tool:pytest]\nname = app\naddopts = --cov=%(name)s\n",
     "a global option of another kind": GROUPS + "console_scripts =\n    other = app:main\n\n[global]\nverbose = 1\n",
     "a group beside an empty one": GROUPS + "gui_scripts =\nconsole_scripts =\n    other = app:main\n",
     # setuptools tells groups and extras apart by case.
