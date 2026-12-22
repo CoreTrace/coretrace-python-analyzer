@@ -1,9 +1,9 @@
 """Entry points a ``pyproject.toml`` declares in a shape packaging does not accept.
 
 The TOML is valid, but a table of entry points is an array or a scalar, or an entry is
-not a name. Packaging refuses such a file, so what it would declare is unknown: like a
-``pyproject.toml`` that cannot be read, it may declare anything. The check goes on, and
-in a closed world no module-level function keeps a fact.
+not a name. Packaging refuses such a file, or reads nothing there, so what it was meant to
+declare is unknown: like a ``pyproject.toml`` that cannot be read, it may declare anything.
+The check goes on, and in a closed world no module-level function keeps a fact.
 """
 
 from __future__ import annotations
