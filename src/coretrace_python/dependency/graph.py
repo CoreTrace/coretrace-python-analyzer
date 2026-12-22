@@ -313,11 +313,17 @@ class DependencyGraph:
         return self._dependents.get(normalize(name))
 
     def merge(self, other: DependencyGraph) -> DependencyGraph:
+        """The requirements of both, those of ``other``, one file's graph, narrowing these. A
+        file with an error only adds packages: its tools refuse it, so what it pins is not
+        known to be installed."""
+
         merged = dict(self._requirements)
         for name, requirement in other._requirements.items():
             current = merged.get(name)
             if current is None:
                 merged[name] = requirement
+                continue
+            if other.errors:
                 continue
             declared = current if current.specifier else requirement
             merged[name] = Requirement(
