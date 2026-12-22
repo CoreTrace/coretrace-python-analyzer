@@ -674,6 +674,10 @@ def parameter_facts(
         if named and not inspected:
             reached = project.submodules(named)
             unknown(sorted(key for key in project.functions if key[0] in reached), f"its module is handed on in {module}")
+            for each in sorted(reached):
+                imported = modules[each].imports.bindings(modules[each].scopes.module_scope.id)
+                for bound in sorted(imported.values(), key=str):
+                    referenced(bound, each, inspected=True, label=f"imported by {each}, which is handed on in {module}")
         if inside:
             last = symbol.canonical_name.rpartition(".")[2]
             unknown(sorted(project.by_name.get(last, ())), f"an unresolved reference in {module} may name it")
