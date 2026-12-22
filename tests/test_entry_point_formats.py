@@ -137,7 +137,7 @@ def test_a_name_that_declares_another_entry_makes_the_file_unreadable(tmp_path: 
     assert declared_entry_points(project(tmp_path, f'{section}\n{name} = "app:run"\n')) == UNREADABLE
 
 
-@pytest.mark.parametrize("groups", ["project.entry-points", "tool.poetry.plugins"])
+@pytest.mark.parametrize("groups", ["project.entry-points", "tool.poetry.plugins", "tool.flit.entrypoints"])
 def test_a_group_that_declares_another_entry_makes_the_file_unreadable(tmp_path: Path, groups: str) -> None:
     pyproject = f'[{groups}."a]\\nother = app:main\\n[b"]\nvalid = "app:run"\n'
 
