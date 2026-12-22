@@ -30,10 +30,11 @@ def _table(value: object) -> Mapping[str, object]:
     return value
 
 
-# An object reference, as the packaging writes one: ``module[:attribute] [extras]``, of
-# which every part is an identifier.
-_PARTS = r"[^\W\d]\w*(?:\.[^\W\d]\w*)*"
-_OBJECT_REFERENCE = re.compile(rf"\s*({_PARTS})\s*(?::\s*({_PARTS})\s*)?(?:\[[^\[\]]*\]\s*)?")
+# An object reference, as the packaging writes one: ``module[:attribute] [extras]``. Every
+# part is made of letters, digits and underscores: pip cuts a name at any other character,
+# so the script it writes would call another function.
+_PARTS = r"\w+(?:\.\w+)*"
+_OBJECT_REFERENCE = re.compile(rf"\s*({_PARTS})\s*(?::\s*({_PARTS})\s*)?(?:\[[^\[\]]*\]\s*)*")
 
 
 def _one_line(value: object) -> bool:

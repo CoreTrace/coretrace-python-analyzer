@@ -50,7 +50,6 @@ NOT_REFERENCES = (
     "x = app:main",
     "my-app:main",
     "app:main:x",
-    "app:1main",
     "app..cli:main",
     ".app:main",
     "app:main.",
