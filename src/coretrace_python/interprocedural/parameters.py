@@ -536,6 +536,23 @@ def _declared_elsewhere(project: Mapping[str, object], tools: Mapping[str, objec
     )
 
 
+def _pyproject_objects(text: str) -> list[SymbolId]:
+    """The objects a ``pyproject.toml`` names as entry points, every one of them."""
+
+    data = tomllib.loads(text)
+    project, tools = _table(data.get("project", {})), _table(data.get("tool", {}))
+    if _declared_elsewhere(project, tools):
+        raise _UnreadDeclaration("entry points the file does not list")
+    poetry = _table(tools.get("poetry", {}))
+    tables = [project.get("scripts", {}), project.get("gui-scripts", {})]
+    for groups in (project.get("entry-points", {}), poetry.get("plugins", {})):
+        tables.extend(_table(groups).values())
+    entries = [entry for table in tables for entry in _table(table).values()]
+    # Poetry's own scripts alone may be tables.
+    entries.extend(_poetry_script(entry) for entry in _table(poetry.get("scripts", {})).values())
+    return [_object(entry) for entry in entries]
+
+
 def declared_entry_points(root: Path) -> tuple[tuple[SymbolId, ...], tuple[str, ...]]:
     """The objects the packaging at ``root`` declares as entry points, which the
     interpreter or a host application calls (``pyproject.toml``: ``[project.scripts]``,
@@ -549,19 +566,8 @@ def declared_entry_points(root: Path) -> tuple[tuple[SymbolId, ...], tuple[str, 
     pyproject = root / "pyproject.toml"
     if pyproject.is_file():
         try:
-            data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
-            project, tools = _table(data.get("project", {})), _table(data.get("tool", {}))
-            if _declared_elsewhere(project, tools):
-                raise _UnreadDeclaration("entry points the file does not list")
-            poetry = _table(tools.get("poetry", {}))
-            tables = [project.get("scripts", {}), project.get("gui-scripts", {})]
-            for groups in (project.get("entry-points", {}), poetry.get("plugins", {})):
-                tables.extend(_table(groups).values())
-            entries = [entry for table in tables for entry in _table(table).values()]
-            # Poetry's own scripts alone may be tables.
-            entries.extend(_poetry_script(entry) for entry in _table(poetry.get("scripts", {})).values())
             # All or nothing: a file packaging refuses declares nothing it can be read for.
-            declared.update([_object(entry) for entry in entries])
+            declared.update(_pyproject_objects(pyproject.read_text(encoding="utf-8")))
         except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError, _UnreadDeclaration):
             unreadable.append("pyproject.toml")
     setup = root / "setup.cfg"
