@@ -543,13 +543,16 @@ class _Project:
             found.append(SymbolId(name))
 
     def resolve(self, symbol: SymbolId) -> tuple[frozenset[_Key], frozenset[str], bool]:
-        """The functions and the modules ``symbol`` may name, and whether it lies in the
-        project while naming neither, so that it may name any function of its name."""
+        """The functions ``symbol`` may name, itself or by an attribute of theirs, and the
+        modules, and whether it lies in the project while naming neither, so that it may
+        name any function of its name."""
 
         functions: set[_Key] = set()
         modules: set[str] = set()
         for spelling in self.spellings(symbol):
-            functions |= self.symbols.get(spelling, set())
+            parts = spelling.canonical_name.split(".")
+            for end in range(2, len(parts) + 1):
+                functions |= self.symbols.get(SymbolId(".".join(parts[:end])), set())
             modules |= self.module_symbols.get(spelling, set())
         if functions or modules:
             return frozenset(functions), frozenset(modules), False
