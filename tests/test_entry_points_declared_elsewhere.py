@@ -43,6 +43,9 @@ ELSEWHERE = {
 LISTED = {
     "another field left to the backend": "[project]\nname = 'app'\ndynamic = ['version', 'dependencies']\n" + SCRIPTS,
     "no script file": "[project]\nname = 'app'\n" + SCRIPTS + "\n[tool.setuptools]\npackages = ['app']\nscript-files = []\n",
+    "no script file of hatchling": "[project]\nname = 'app'\n"
+    + SCRIPTS
+    + "\n[tool.hatch.build.targets.wheel.shared-scripts]\n",
     "data files of hatchling": "[project]\nname = 'app'\n"
     + SCRIPTS
     + "\n[tool.hatch.build.targets.wheel.shared-data]\n'app.1' = 'share/man/man1/app.1'\n",
