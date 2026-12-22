@@ -1,9 +1,10 @@
 """The entry points a ``setup.cfg`` declares, read as setuptools and pbr read them.
 
-A group holds a ``name = object`` entry per line, or entries separated by commas on a
-single line; a name may hold any character but ``=``. The file is read in full or not at
-all: an entry without a name or without an object, an option that takes the entries
-from elsewhere or a script file makes it unreadable, the valid entries beside included.
+A group holds a ``name = object`` entry a line or, for setuptools and not for pbr, entries
+separated by commas on a single line. A name may hold spaces, signs and colons. The file
+is read in full or not at all: an entry without an equals sign or without an object, a
+percent sign, an option that takes the entries from elsewhere or a script file makes it
+unreadable, the valid entries beside included.
 """
 
 from __future__ import annotations
