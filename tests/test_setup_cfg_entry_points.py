@@ -1,0 +1,120 @@
+"""The entry points a ``setup.cfg`` declares, read as setuptools and pbr read them.
+
+A group holds a ``name = object`` entry per line, or entries separated by commas on a
+single line; a name may hold any character but ``=``. The file is read in full or not at
+all: an entry without a name or without an object, an option that takes the entries
+from elsewhere or a script file makes it unreadable, the valid entries beside included.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from coretrace_python import engine
+from coretrace_python.frontend import build_hir
+from coretrace_python.interprocedural import AnalysisWorld, declared_entry_points
+from coretrace_python.ir.lowering import analyzable_functions
+from coretrace_python.semantic.symbols import SymbolId
+from coretrace_python.source import SourceManager, SourceSpan
+
+# ``run`` calls the two others with constants alone: both keep a fact in a closed world
+# unless the packaging says more.
+APP = "def main(argv=None):\n    return argv\n\n\ndef helper(name):\n    return name\n\n\ndef run():\n    main(None)\n    return helper('app')\n"
+
+OPTIONS = "[metadata]\nname = app\n\n[options]\npackages = find:\n"
+GROUPS = OPTIONS + "\n[options.entry_points]\n"
+SCRIPTS = GROUPS + "console_scripts =\n    valid = app:run\n"
+
+# Each declares ``app:main``, and nothing else.
+MAIN = {
+    "a line": GROUPS + "console_scripts =\n    other = app:main\n",
+    "a single line": GROUPS + "console_scripts = other = app:main\n",
+    "no space around the equals sign": GROUPS + "console_scripts =\n    other=app:main\n",
+    "spaces around the colon": GROUPS + "console_scripts =\n    other = app : main\n",
+    "extras": GROUPS + "console_scripts =\n    other = app:main [a, b]\n",
+    "a comment between the lines": GROUPS + "console_scripts =\n    # The command.\n    other = app:main\n",
+    "a name with a space": GROUPS + "console_scripts =\n    the other = app:main\n",
+    "a name with a plus sign": GROUPS + "console_scripts =\n    c++other = app:main\n",
+    "a name with a colon": GROUPS + "app.plugins =\n    a:b = app:main\n",
+    "an interpolated group": GROUPS + "app.plugins = other = app:main\nconsole_scripts = %(app.plugins)s\n",
+    "a group beside an empty one": GROUPS + "gui_scripts =\nconsole_scripts =\n    other = app:main\n",
+    "options left empty": OPTIONS + "scripts =\nentry_points =\n" + GROUPS.removeprefix(OPTIONS) + "console_scripts =\n    other = app:main\n",
+    "the section of pbr": "[metadata]\nname = app\n\n[files]\npackages = app\n\n[entry_points]\nconsole_scripts =\n    other = app:main\n",
+}
+UNREADABLE = {
+    "a name alone": SCRIPTS + "    other\n",
+    "an object alone": SCRIPTS + "    app:main\n",
+    "a name without its object": SCRIPTS + "    other =\n",
+    "a call": SCRIPTS + "    other = app:main()\n",
+    "a module that is not an identifier": SCRIPTS + "    other = my-app:main\n",
+    "a comment after the object": SCRIPTS + "    other = app:main  # The command.\n",
+    "a comma within extras on a single line": GROUPS + "console_scripts = other = app:main [a, b]\n",
+    "a percent sign": SCRIPTS + "    100% = app:main\n",
+    "entries in another file": OPTIONS + "entry_points = file: entry_points.txt\n",
+    "entries in another file, with a dash": OPTIONS + "entry-points = file: entry_points.txt\n",
+    "entries as a text": OPTIONS + "entry_points =\n    [console_scripts]\n    other = app:main\n",
+    "script files": SCRIPTS.replace("packages = find:", "packages = find:\nscripts = bin/tool"),
+    "script files of pbr": "[files]\npackages = app\nscripts =\n    bin/tool\n",
+}
+
+
+def project(root: Path, setup_cfg: str) -> Path:
+    (root / "setup.cfg").write_text(setup_cfg, encoding="utf-8")
+    (root / "app.py").write_text(APP, encoding="utf-8")
+    return root
+
+
+def span(root: Path, name: str) -> SourceSpan:
+    path = (root / "app.py").resolve()
+    module = build_hir(SourceManager().add_source(str(path), path.read_text(encoding="utf-8")))
+    (function,) = [f for f in analyzable_functions(module) if f.name == name]
+    return function.span
+
+
+@pytest.mark.parametrize("setup_cfg", MAIN.values(), ids=MAIN.keys())
+def test_an_entry_is_read_as_setuptools_reads_it(tmp_path: Path, setup_cfg: str) -> None:
+    root = project(tmp_path, setup_cfg)
+
+    closed = engine.analyze_project(root, [], world=AnalysisWorld.CLOSED).parameter_facts
+
+    assert SymbolId("python.app.main") in declared_entry_points(root)[0]
+    assert declared_entry_points(root)[1] == ()
+    assert closed.reason(span(root, "main")) == "named by an entry point of the package"
+    assert closed.fact(span(root, "helper"), 0) is not None
+
+
+def test_entries_separated_by_commas_on_a_single_line_are_all_read(tmp_path: Path) -> None:
+    root = project(tmp_path, GROUPS + "console_scripts = valid = app:run, other = app:main\n")
+
+    assert declared_entry_points(root) == ((SymbolId("python.app.main"), SymbolId("python.app.run")), ())
+
+
+def test_a_module_alone_makes_its_functions_unknown_in_a_closed_world(tmp_path: Path) -> None:
+    root = project(tmp_path, GROUPS + "pytest11 =\n    app = app\n")
+
+    closed = engine.analyze_project(root, [], world=AnalysisWorld.CLOSED).parameter_facts
+
+    assert declared_entry_points(root) == ((SymbolId("python.app"),), ())
+    assert closed.reason(span(root, "helper")) == "its module is handed on in the packaging"
+
+
+@pytest.mark.parametrize("setup_cfg", UNREADABLE.values(), ids=UNREADABLE.keys())
+def test_a_file_not_read_in_full_leaves_every_call_unknown_in_both_worlds(tmp_path: Path, setup_cfg: str) -> None:
+    root = project(tmp_path, setup_cfg)
+
+    opened = engine.analyze_project(root, []).parameter_facts
+    closed = engine.analyze_project(root, [], world=AnalysisWorld.CLOSED).parameter_facts
+
+    assert declared_entry_points(root) == ((), ("setup.cfg",))
+    for name in ("main", "helper"):
+        assert opened.reason(span(root, name)) == "open world: code outside the project may call it"
+        assert closed.reason(span(root, name)) == "setup.cfg could not be analysed"
+
+
+def test_each_packaging_file_is_read_on_its_own(tmp_path: Path) -> None:
+    root = project(tmp_path, SCRIPTS + "    other\n")
+    (root / "pyproject.toml").write_text('[project.scripts]\napp = "app:main"\n', encoding="utf-8")
+
+    assert declared_entry_points(root) == ((SymbolId("python.app.main"),), ("setup.cfg",))
