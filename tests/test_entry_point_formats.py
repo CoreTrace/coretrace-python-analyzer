@@ -172,6 +172,35 @@ def test_a_poetry_script_file_is_not_read_so_neither_is_what_it_calls(tmp_path: 
     assert declared_entry_points(project(tmp_path, pyproject)) == UNREADABLE
 
 
+# With a ``backend-path``, the project builds itself: pip calls the hooks of its backend.
+def test_a_build_backend_of_the_project_makes_its_hooks_unknown_in_both_worlds(tmp_path: Path) -> None:
+    root = project(tmp_path, "[build-system]\nrequires = []\nbuild-backend = 'app'\nbackend-path = ['.']\n")
+
+    opened = engine.analyze_project(root, []).parameter_facts
+    closed = engine.analyze_project(root, [], world=AnalysisWorld.CLOSED).parameter_facts
+
+    assert declared_entry_points(root) == ((SymbolId("python.app"),), ())
+    for name in ("main", "unpack"):
+        assert opened.reason(span(root, name)) == "open world: code outside the project may call it"
+        assert closed.reason(span(root, name)) == "its module is handed on in the packaging"
+
+
+def test_a_build_backend_the_project_requires_names_none_of_its_functions(tmp_path: Path) -> None:
+    root = project(tmp_path, f"[build-system]\nrequires = ['app']\nbuild-backend = 'app'\n\n{SCRIPTS}\nvalid = 'app:run'\n")
+
+    closed = engine.analyze_project(root, [], world=AnalysisWorld.CLOSED).parameter_facts
+
+    assert declared_entry_points(root) == ((SymbolId("python.app.run"),), ())
+    assert closed.fact(span(root, "unpack"), 1) is not None
+
+
+@pytest.mark.parametrize("backend", ["", "build-backend = 1\n", "build-backend = 'my-app'\n"])
+def test_a_build_backend_of_the_project_that_names_no_module_makes_the_file_unreadable(tmp_path: Path, backend: str) -> None:
+    pyproject = f"[build-system]\nrequires = []\nbackend-path = ['.']\n{backend}\n{SCRIPTS}\nvalid = 'app:run'\n"
+
+    assert declared_entry_points(project(tmp_path, pyproject)) == UNREADABLE
+
+
 @pytest.mark.parametrize("entry", ["{}", "{ callable = 'app:main' }"])
 def test_an_invalid_script_leaves_every_call_unknown_in_both_worlds(tmp_path: Path, entry: str) -> None:
     root = project(tmp_path, beside_a_valid_entry(SCRIPTS, entry))
