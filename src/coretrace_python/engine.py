@@ -410,12 +410,17 @@ def analyze_file(source: SourceFile, plugin_roots: Sequence[Path], root: Path | 
     return FileAnalysis(kept, coverage, suppressed, rule_descriptions(loaded.plugin for loaded in registry))
 
 
+def _dependency_files(root: Path) -> list[Path]:
+    """Where the dependency files of ``root`` are, or would be."""
+
+    return sorted(root.glob("requirements*.txt")) + [root / name for name in DEPENDENCY_FILES]
+
+
 def resolve_dependencies(root: Path, sources: SourceManager) -> DependencyGraph:
     """The requirements declared or pinned by the dependency files at ``root`` (§26)."""
 
     graph = DependencyGraph()
-    candidates = sorted(root.glob("requirements*.txt")) + [root / name for name in DEPENDENCY_FILES]
-    for path in candidates:
+    for path in _dependency_files(root):
         if not path.is_file():
             continue
         try:
@@ -477,8 +482,11 @@ def analyze_project(
     sources = SourceManager()
     findings: list[Finding] = []
     dependencies = resolve_dependencies(root, sources)
+    dependency_files = _dependency_files(root)
     for error in dependencies.errors:
-        findings.append(_note("syntax-error", error, _registered(sources, error.split(":")[0]), 1))
+        # An error starts with the path of its file, which may hold colons too.
+        path = next((path for path in dependency_files if error.startswith(f"{path}: ")), root)
+        findings.append(_note("syntax-error", error, _registered(sources, str(path)), 1))
     advisory_paths = _advisory_paths(root, advisory_files)
     file_advisories: list[tuple[Path, tuple[Advisory, ...]]] = []
     for path in advisory_paths:
