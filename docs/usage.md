@@ -155,6 +155,11 @@ points or script files without listing what they call: `scripts`, `gui-scripts` 
 the `[tool.flit]` tables of flit before its version 4, or the script files of setuptools,
 hatchling, pdm, Poetry (`type = "file"`) and pbr.
 
+Nothing else outside the project's Python files is looked at. The packaging of a project
+below the root, a script without the `.py` extension, a notebook, a task runner or a
+Makefile may call the project too, and so may a `setup.py` that takes its entry points from
+a text of several lines or from a file: keep the open world when one of them does.
+
 ## Rules
 
 Findings carry a rule id, a severity (`critical`, `high`, `medium`, `low`) and a
