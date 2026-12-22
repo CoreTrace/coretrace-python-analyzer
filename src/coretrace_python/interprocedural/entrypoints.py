@@ -161,10 +161,10 @@ def _hatch_objects(text: str) -> list[SymbolId]:
 
 
 # The options of a ``setup.cfg`` that hold entry points as text or name the file that
-# does, and those that list script files.
+# does, and those that list script files. setuptools takes a dash for an underscore in
+# ``[options]``, and older versions in ``[global]`` too.
 _SETUP_CFG_ELSEWHERE = (
     ("options", "entry_points"),
-    ("options", "entry-points"),
     ("options", "scripts"),
     ("global", "entry_points"),
     ("global", "scripts"),
@@ -192,7 +192,7 @@ def _setup_cfg_objects(text: str) -> list[SymbolId]:
         for section, elsewhere in _SETUP_CFG_ELSEWHERE
         if parser.has_section(section)
         for option in parser.options(section)
-        if option.lower() == elsewhere
+        if option.lower().replace("-", "_") == elsewhere
     ):
         raise _UnreadDeclaration("entry points the file does not list")
     setuptools, pbr = (
