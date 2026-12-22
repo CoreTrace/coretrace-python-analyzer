@@ -363,7 +363,8 @@ _NPM_NAME_MAPS = frozenset(
 def config_literals(root: Path) -> Iterator[Literal]:
     """Every string value of the configuration files under ``root`` with the key it is
     bound to: ``.env``, YAML, TOML, JSON, INI and properties files, decoded by their
-    byte order mark. Python files are left to ``literals``."""
+    byte order mark. Python files are left to ``literals``. A file that is not in its
+    format, or nested deeper than Python reads, is left out."""
 
     for path in discover_files(root):
         if not (path.suffix in CONFIG_SUFFIXES or path.name.startswith(".env")):
@@ -376,13 +377,17 @@ def config_literals(root: Path) -> Iterator[Literal]:
         except (OSError, UnicodeDecodeError):
             continue
         source = SourceId(str(path))
-        if path.suffix == ".json":
-            maps = _NPM_NAME_MAPS if path.name in _NPM_LOCK_FILES else frozenset()
-            yield from _structured(source, _load_json(text), JsonPositions(text), maps)
-        elif path.suffix == ".toml":
-            yield from _structured(source, _load_toml(text), TomlPositions(text))
-        else:
-            yield from _pairs(source, text)
+        try:
+            if path.suffix == ".json":
+                maps = _NPM_NAME_MAPS if path.name in _NPM_LOCK_FILES else frozenset()
+                found = list(_structured(source, _load_json(text), JsonPositions(text), maps))
+            elif path.suffix == ".toml":
+                found = list(_structured(source, _load_toml(text), TomlPositions(text)))
+            else:
+                found = list(_pairs(source, text))
+        except RecursionError:
+            continue
+        yield from found
 
 
 def _load_json(text: str) -> object:
@@ -395,7 +400,7 @@ def _load_json(text: str) -> object:
 def _load_toml(text: str) -> object:
     try:
         return tomllib.loads(text)
-    except tomllib.TOMLDecodeError:
+    except ValueError:  # not TOML, or an integer of more digits than Python converts
         return None
 
 
