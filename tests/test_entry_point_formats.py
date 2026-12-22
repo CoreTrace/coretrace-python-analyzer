@@ -142,6 +142,13 @@ def test_an_invalid_script_leaves_every_call_unknown_in_both_worlds(tmp_path: Pa
     assert closed.parameter_facts.fact(span(root, "unpack"), 1) is None
 
 
+@pytest.mark.parametrize("value", ["[" * 2000 + "]" * 2000, "1" * 5000], ids=["nested too deep", "too many digits"])
+def test_a_file_the_toml_parser_gives_up_on_is_unreadable(tmp_path: Path, value: str) -> None:
+    pyproject = f'{SCRIPTS}\nvalid = "app:run"\n\n[tool.other]\nvalue = {value}\n'
+
+    assert declared_entry_points(project(tmp_path, pyproject)) == UNREADABLE
+
+
 @pytest.mark.parametrize("entry", ["'app:main'", *POETRY_TABLES])
 def test_a_valid_poetry_script_is_the_only_function_it_makes_unknown(tmp_path: Path, entry: str) -> None:
     root = project(tmp_path, beside_a_valid_entry(POETRY_SCRIPTS, entry))
