@@ -105,11 +105,12 @@
   modules handed on, star-imported or reading their own namespace, dynamic code and files
   that cannot be analysed leave the calls unknown, and nothing is established for them.
 - The entry points a closed world counts are read from `pyproject.toml` and `setup.cfg` in
-  the format packaging tools give each section: a string for `[project]` and for plugins,
-  a string or a `callable` or `reference` table for a Poetry script, `name = object`
-  entries for `setup.cfg` and pbr, of an object or of a module alone. A file is read in
-  full or not at all: one with an entry in no such format, `other = {}` included, or with
-  entry points or script files it does not list (`dynamic`, `file:`, `script-files`)
+  the format packaging tools give each section: a string for `[project]`, for plugins and
+  for flit, a string or a `callable` or `reference` table for a Poetry script, `name =
+  object` entries for `setup.cfg` and pbr, of an object or of a module alone. The hooks of
+  a project's own build backend count too. A file is read in full or not at all: one with
+  an entry in no such format, `other = {}` included, or with entry points or script files
+  declared where they are not read (`dynamic`, `file:`, `script-files`, `hatch.toml`)
   counts as a file that cannot be analysed, since it may name any function.
 
 ### Dependencies
