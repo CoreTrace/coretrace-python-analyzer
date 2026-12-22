@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from coretrace_python.dependency.advisories import AdvisoryFileError
-from coretrace_python.dependency.graph import normalize
+from coretrace_python.dependency.graph import TOO_DEEP, normalize
 from coretrace_python.findings import Finding
 
 POLICY_FILE = "coretrace-policy.toml"
@@ -47,8 +47,10 @@ def load_policy(path: Path) -> Policy:
         )
     except AdvisoryFileError as error:
         raise AdvisoryFileError(f"{path}: {error}") from error
-    except (OSError, tomllib.TOMLDecodeError, AttributeError) as error:
+    except (OSError, ValueError, AttributeError) as error:
         raise AdvisoryFileError(f"{path}: {error}") from error
+    except RecursionError as error:
+        raise AdvisoryFileError(f"{path}: {TOO_DEEP}") from error
 
 
 def _strings(value: Any, key: str) -> tuple[str, ...]:
