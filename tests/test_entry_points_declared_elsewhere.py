@@ -2,9 +2,8 @@
 
 ``dynamic`` leaves a field to the build backend, which takes it from another file or
 from code, and may add to the entries listed. A script file is run as it is, whatever it
-calls. flit had tables of its own before its version 4, and read ``entry_points.txt``
-beside them. The engine follows none of these, so what may call the project is unknown:
-the file counts as unreadable, the entries it does list included.
+calls. The engine follows none of these, so what may call the project is unknown: the
+file counts as unreadable, the entries it does list included.
 """
 
 from __future__ import annotations
@@ -37,9 +36,6 @@ ELSEWHERE = {
     + SCRIPTS
     + "\n[tool.pdm.build.wheel-data]\nscripts = ['bin/tool']\n",
     "script files of uv": "[project]\nname = 'app'\n" + SCRIPTS + "\n[tool.uv.build-backend]\ndata = { scripts = 'bin' }\n",
-    "scripts of flit before its version 4": "[tool.flit.metadata]\nmodule = 'app'\n\n[tool.flit.scripts]\napp = 'app:main'\n",
-    "plugins of flit before its version 4": "[tool.flit.entrypoints.'app.plugins']\napp = 'app:main'\n",
-    "the entry_points.txt of flit before its version 4": "[tool.flit.metadata]\nmodule = 'app'\n",
 }
 LISTED = {
     "another field left to the backend": "[project]\nname = 'app'\ndynamic = ['version', 'dependencies']\n" + SCRIPTS,
@@ -52,7 +48,8 @@ LISTED = {
     + "\n[tool.pdm.build.wheel-data]\ndata = ['app.1']\n",
     # An older pdm took a build script here; a current one has a table there.
     "a build script of pdm": "[project]\nname = 'app'\n" + SCRIPTS + "\n[tool.pdm]\nbuild = 'build.py'\n",
-    "flit since its version 4": "[project]\nname = 'app'\n" + SCRIPTS + "\n[tool.flit.module]\nname = 'app'\n",
+    "the module of flit": "[project]\nname = 'app'\n" + SCRIPTS + "\n[tool.flit.module]\nname = 'app'\n",
+    "the metadata of flit before its version 4": "[tool.flit.metadata]\nmodule = 'app'\n\n[tool.flit.scripts]\nvalid = 'app:run'\n",
 }
 
 

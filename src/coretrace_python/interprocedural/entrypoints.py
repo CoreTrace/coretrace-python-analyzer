@@ -73,13 +73,9 @@ def _poetry_script(value: object) -> object:
 
 # Where hatchling names script files, in its table of ``pyproject.toml`` or in ``hatch.toml``.
 _HATCH_SCRIPTS = ("build", "targets", "wheel", "shared-scripts")
-# Where a ``pyproject.toml`` gives its package entry points or script files the engine does
-# not read: the tables of flit before its version 4, which also read ``entry_points.txt``,
-# and the script files of setuptools, hatchling, pdm and uv.
+# Where a ``pyproject.toml`` gives its package script files, which the engine does not
+# read: those of setuptools, hatchling, pdm and uv.
 _PYPROJECT_ELSEWHERE = (
-    ("tool", "flit", "metadata"),
-    ("tool", "flit", "scripts"),
-    ("tool", "flit", "entrypoints"),
     ("tool", "setuptools", "script-files"),
     ("tool", "hatch", *_HATCH_SCRIPTS),
     ("tool", "pdm", "build", "wheel-data", "scripts"),
@@ -117,6 +113,15 @@ def _entries(table: object) -> list[object]:
     return list(entries.values())
 
 
+def _flit_entries(group: object) -> list[object]:
+    """What a group of flit holds: a table within it is a group below it."""
+
+    entries: list[object] = []
+    for entry in _entries(group):
+        entries.extend(_flit_entries(entry) if isinstance(entry, dict) else [entry])
+    return entries
+
+
 def _pyproject_objects(text: str) -> list[SymbolId]:
     """The objects a ``pyproject.toml`` names as entry points, every one of them."""
 
@@ -128,10 +133,12 @@ def _pyproject_objects(text: str) -> list[SymbolId]:
         or any(_holds(data, *keys) for keys in _PYPROJECT_ELSEWHERE)
     ):
         raise _UnreadDeclaration("entry points the file does not list")
-    tables = [_at(data, "project", "scripts"), _at(data, "project", "gui-scripts")]
+    tables = [_at(data, "project", "scripts"), _at(data, "project", "gui-scripts"), _at(data, "tool", "flit", "scripts")]
     for groups in (_at(data, "project", "entry-points"), _at(data, "tool", "poetry", "plugins")):
         tables.extend(_entries(groups))
     entries = [entry for table in tables for entry in _entries(table)]
+    for group in _entries(_at(data, "tool", "flit", "entrypoints")):
+        entries.extend(_flit_entries(group))
     # Poetry's own scripts alone may be tables.
     entries.extend(_poetry_script(entry) for entry in _entries(_at(data, "tool", "poetry", "scripts")))
     return [_object(entry) for entry in entries]
@@ -196,10 +203,11 @@ def declared_entry_points(root: Path) -> tuple[tuple[SymbolId, ...], tuple[str, 
     """The objects the packaging at ``root`` declares as entry points, which the
     interpreter or a host application calls (``pyproject.toml``: ``[project.scripts]``,
     ``[project.gui-scripts]``, ``[project.entry-points]``, Poetry's ``scripts`` and
-    ``plugins``; ``setup.cfg``: ``[options.entry_points]``, pbr's ``[entry_points]``), and
-    the packaging files that could not be read in full, which may declare any. A file is
-    read in full or not at all: what packaging refuses, or takes from elsewhere, says
-    nothing of what may call the project, the entries beside it included."""
+    ``plugins``, flit's ``scripts`` and ``entrypoints``; ``setup.cfg``:
+    ``[options.entry_points]``, pbr's ``[entry_points]``), and the packaging files that
+    could not be read in full, which may declare any. A file is read in full or not at
+    all: what packaging refuses, or takes from elsewhere, says nothing of what may call
+    the project, the entries beside it included."""
 
     declared: set[SymbolId] = set()
     unreadable: list[str] = []
