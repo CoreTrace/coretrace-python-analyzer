@@ -35,10 +35,17 @@ _PARTS = r"[^\W\d]\w*(?:\.[^\W\d]\w*)*"
 _OBJECT_REFERENCE = re.compile(rf"\s*({_PARTS})\s*(?::\s*({_PARTS})\s*)?(?:\[[^\[\]]*\]\s*)?")
 
 
+def _one_line(value: object) -> bool:
+    """Whether ``value`` is a string of one line. The metadata holds an entry a line: a
+    text of several lines may declare others than the one it stands in."""
+
+    return isinstance(value, str) and len(value.splitlines()) < 2
+
+
 def _object(reference: object) -> SymbolId:
     """The object, or the module alone, that an entry names by an object reference."""
 
-    match = _OBJECT_REFERENCE.fullmatch(reference) if isinstance(reference, str) else None
+    match = _OBJECT_REFERENCE.fullmatch(reference) if isinstance(reference, str) and _one_line(reference) else None
     if match is None:
         raise _UnreadDeclaration(f"not an object reference: {reference!r}")
     module, attribute = match.groups()
@@ -53,7 +60,7 @@ def _poetry_script(value: object) -> object:
     if not isinstance(value, dict):
         return value
     extras = value.get("extras", [])
-    if isinstance(extras, list) and all(isinstance(extra, str) for extra in extras):
+    if isinstance(extras, list) and all(map(_one_line, extras)):
         named_by = value.keys() - {"extras"}
         if named_by == {"callable"}:
             return value["callable"]
@@ -95,6 +102,16 @@ def _holds(table: object, *keys: str) -> bool:
     return bool(table)
 
 
+def _entries(table: object) -> list[object]:
+    """What ``table`` holds under each name, an entry's or a group's. The metadata writes
+    an entry ``name = object``: a name with an equals sign declares another entry."""
+
+    entries = _table(table)
+    if any("=" in name for name in entries):
+        raise _UnreadDeclaration("a name that declares another entry")
+    return list(entries.values())
+
+
 def _pyproject_objects(text: str) -> list[SymbolId]:
     """The objects a ``pyproject.toml`` names as entry points, every one of them."""
 
@@ -108,10 +125,10 @@ def _pyproject_objects(text: str) -> list[SymbolId]:
         raise _UnreadDeclaration("entry points the file does not list")
     tables = [_at(data, "project", "scripts"), _at(data, "project", "gui-scripts")]
     for groups in (_at(data, "project", "entry-points"), _at(data, "tool", "poetry", "plugins")):
-        tables.extend(_table(groups).values())
-    entries = [entry for table in tables for entry in _table(table).values()]
+        tables.extend(_entries(groups))
+    entries = [entry for table in tables for entry in _entries(table)]
     # Poetry's own scripts alone may be tables.
-    entries.extend(_poetry_script(entry) for entry in _table(_at(data, "tool", "poetry", "scripts")).values())
+    entries.extend(_poetry_script(entry) for entry in _entries(_at(data, "tool", "poetry", "scripts")))
     return [_object(entry) for entry in entries]
 
 
