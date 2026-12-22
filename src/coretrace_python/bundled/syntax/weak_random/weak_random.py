@@ -88,5 +88,5 @@ def _target_name(target: nodes.Target) -> str | None:
     if isinstance(target, nodes.Attribute):
         return target.name
     if isinstance(target, nodes.Subscript) and isinstance(target.key, nodes.Constant):
-        return str(target.key.value)
+        return str(target.key.value) if isinstance(target.key.value, str | bytes) else None
     return None
