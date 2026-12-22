@@ -158,3 +158,15 @@ def test_a_random_value_stored_under_an_integer_python_does_not_write_is_not_nam
     findings = engine.analyze_project(tmp_path, [PLUGINS]).findings
 
     assert [(finding.rule_id, finding.span.start_line) for finding in findings] == [("weak-random", 6)]
+
+
+def test_the_ir_writes_in_hexadecimal_an_integer_python_does_not_write_in_decimal(tmp_path: Path, capsys) -> None:
+    primes = tmp_path / "primes.py"
+    primes.write_text(f"def f():\n    return {UNWRITABLE}, 0xFF\n", encoding="utf-8")
+
+    exit_code = main(["--emit-ir", str(primes)])
+    printed = capsys.readouterr().out
+
+    assert exit_code == 0
+    assert f"= const {UNWRITABLE}\n" in printed
+    assert "= const 255\n" in printed
