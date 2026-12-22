@@ -33,17 +33,22 @@ REFERENCES = {
     "app:main[x]": "python.app.main",
     "app:main [x, y]": "python.app.main",
     "app:main [x] [y]": "python.app.main",
+    "app:main [x] ": "python.app.main",
+    "app:main []": "python.app.main",
     "app:App.main": "python.app.App.main",
     "app:main\\n": "python.app.main",
     "app": "python.app",
     "app [x]": "python.app",
     "app.plugin": "python.app.plugin",
+    "app.sub.cli:main": "python.app.sub.cli.main",
     "app.2x:main": "python.app.__esc_2x.main",
     "app:1main": "python.app.__esc_1main",
     "app:élan": "python.app.élan",
     "élan.cli:main": "python.élan.cli.main",
+    "app.élan:main": "python.app.élan.main",
     # A project package named ``python``, whose symbols keep the name.
     "python.cli:main": "python.python.cli.main",
+    "python.cli": "python.python.cli",
 }
 NOT_REFERENCES = (
     "",
@@ -131,6 +136,16 @@ def test_a_plugin_that_is_a_module_makes_its_functions_unknown_in_both_worlds(tm
         assert opened.reason(span(root, name)) == OPEN
         assert closed.reason(span(root, name)) == "its module is handed on in the packaging"
         assert closed.fact(span(root, name), 0) is None
+
+
+def test_a_plugin_that_is_a_module_of_a_package_named_python_makes_its_functions_unknown(tmp_path: Path) -> None:
+    root = project(tmp_path, '[project.entry-points.pytest11]\napp = "python.cli"\n', "python/cli.py")
+    (root / "python" / "__init__.py").write_text("", encoding="utf-8")
+
+    closed = closed_world(root)
+
+    for name in ("main", "helper"):
+        assert closed.reason(span(root, name, "python/cli.py")) == "its module is handed on in the packaging"
 
 
 def test_an_entry_point_of_a_package_named_python_names_its_function(tmp_path: Path) -> None:
