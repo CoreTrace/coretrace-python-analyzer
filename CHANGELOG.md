@@ -104,17 +104,18 @@
   Methods, lambdas, decorated, redefined and never called functions, functions handed on,
   modules handed on, star-imported or reading their own namespace, dynamic code and files
   that cannot be analysed leave the calls unknown, and nothing is established for them.
+- The entry points a closed world counts are read from `pyproject.toml` and `setup.cfg` in
+  the format packaging tools give each section: a string for `[project]` and for plugins,
+  a string or a `callable` or `reference` table for a Poetry script, `name = object`
+  entries for `setup.cfg` and pbr, of an object or of a module alone. A file is read in
+  full or not at all: one with an entry in no such format, `other = {}` included, or with
+  entry points or script files it does not list (`dynamic`, `file:`, `script-files`)
+  counts as a file that cannot be analysed, since it may name any function.
 
 ### Dependencies
 
 - A `pyproject.toml` that is not valid TOML no longer stops the check of a directory with
   a `ValueError`: it is reported as a `syntax-error`, and the modules are still analysed.
-- A `pyproject.toml` that is valid TOML but declares its entry points in a shape packaging
-  refuses, such as `entry-points = []`, Poetry `plugins = []` or a script that is not a
-  `module:attribute` name, no longer stops the check of a directory with an
-  `AttributeError` or a `TypeError`. It counts as a `pyproject.toml` that cannot be read:
-  in a closed world, it may declare any entry point, so no module-level function keeps a
-  parameter fact.
 
 ## 0.25.0 (2026-11-01)
 
