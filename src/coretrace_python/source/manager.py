@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import errno
+import os
 import re
+import stat
 from bisect import bisect_right
 from pathlib import Path
 
@@ -25,7 +28,7 @@ def import_names_for(path: Path, root: Path | None = None) -> tuple[ImportName, 
 
     parts = [] if path.name == "__init__.py" else [path.stem]
     directory = path.parent
-    while (directory / "__init__.py").is_file():
+    while os.path.isfile(directory / "__init__.py"):
         parts.append(directory.name)
         directory = directory.parent
     script = ImportName(".".join(reversed(parts)) or path.stem, directory)
@@ -45,13 +48,13 @@ def _outermost_package(directory: Path, root: Path) -> Path | None:
         return None
     top = None
     while True:
-        if (directory / "__init__.py").is_file():
+        if os.path.isfile(directory / "__init__.py"):
             top = directory
         if directory == root:
             break
         directory = directory.parent
     if top == root:
-        while (top.parent / "__init__.py").is_file():
+        while os.path.isfile(top.parent / "__init__.py"):
             top = top.parent
     return top
 
@@ -60,6 +63,17 @@ def module_name_for(path: Path, root: Path | None = None) -> str:
     """Dotted module name of ``path`` (``import_names_for``)."""
 
     return import_names_for(path, root)[0].name
+
+
+def holds_file(path: Path) -> bool:
+    """Whether ``path`` is a file, or a link the system cannot follow, as one into a
+    directory the user may not enter: reading it says why. ``Path.is_file`` raises on such
+    a link, or says no, according to the version of Python."""
+
+    try:
+        return stat.S_ISREG(path.stat().st_mode)
+    except OSError as error:
+        return error.errno not in (errno.ENOENT, errno.ENOTDIR, errno.ELOOP)
 
 
 def decode_text(data: bytes) -> str:

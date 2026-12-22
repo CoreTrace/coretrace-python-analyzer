@@ -5,6 +5,7 @@ from coretrace_python.source.manager import (
     LineIndex,
     SourceManager,
     decode_text,
+    holds_file,
     lines_of,
 )
 from coretrace_python.source.model import (
@@ -27,6 +28,7 @@ __all__ = [
     "SourceManager",
     "SourceSpan",
     "decode_text",
+    "holds_file",
     "lines_of",
 ]
 

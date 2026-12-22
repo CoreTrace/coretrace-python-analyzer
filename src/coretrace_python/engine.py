@@ -129,7 +129,14 @@ from coretrace_python.semantic import SEMANTIC_ANALYSES
 from coretrace_python.semantic.imports import ImportAnalysis, ImportResolutionError, ImportTable
 from coretrace_python.semantic.scopes import ScopeAnalysis, ScopeError
 from coretrace_python.semantic.symbols import MembersAnalysis, SymbolAnalysis, SymbolId
-from coretrace_python.source import SourceFile, SourceId, SourceManager, SourceSpan, decode_text
+from coretrace_python.source import (
+    SourceFile,
+    SourceId,
+    SourceManager,
+    SourceSpan,
+    decode_text,
+    holds_file,
+)
 from coretrace_python.taint import (
     EntryPoint,
     EntryPointAnalysis,
@@ -421,7 +428,7 @@ def resolve_dependencies(root: Path, sources: SourceManager) -> DependencyGraph:
 
     graph = DependencyGraph()
     for path in _dependency_files(root):
-        if not path.is_file():
+        if not holds_file(path):
             continue
         try:
             text = decode_text(path.read_bytes())
@@ -496,7 +503,7 @@ def analyze_project(
             findings.append(_note("syntax-error", str(error), sources.add_source(str(path), ""), 1))
     policy = Policy()
     policy_path = policy_file if policy_file is not None else root / POLICY_FILE
-    if policy_path.is_file():
+    if holds_file(policy_path):
         try:
             policy = load_policy(policy_path)
         except AdvisoryFileError as error:
@@ -840,7 +847,7 @@ def _advisory_paths(root: Path, advisory_files: Sequence[Path]) -> tuple[Path, .
     """The advisory file at ``root``, when present, then the explicit ones."""
 
     default = root / ADVISORY_FILE
-    return (*([default] if default.is_file() else []), *advisory_files)
+    return (*([default] if holds_file(default) else []), *advisory_files)
 
 
 def _shared_names(graph: ModuleGraph) -> dict[str, list[str]]:
