@@ -134,11 +134,26 @@ reported, when it is a method, a lambda, decorated, redefined, never called, han
 (passed, returned, stored, read in a default value or a decorator), when its module is
 handed on, star-imported or reads its own namespace (`globals()`), when the project runs
 text or imports a computed name (`eval`, `importlib.import_module(name)`), or when a file
-of the project cannot be analysed. A `pyproject.toml` whose entry points are not tables of
-`module:attribute` names, valid TOML as it may be, counts as one: packaging refuses it, so
-it may declare anything. Declaring a library closed may withdraw findings that
+of the project cannot be analysed. Declaring a library closed may withdraw findings that
 a caller outside it could make true. The world is not part of the cache key: switching it
 analyses no module again.
+
+The entry points are those of the `pyproject.toml` and the `setup.cfg` at the root of the
+project, each section in the format the packaging tools give it:
+
+| Section | An entry |
+|---|---|
+| `[project.scripts]`, `[project.gui-scripts]`, `[project.entry-points.<group>]`, `[tool.poetry.plugins.<group>]` | A string: `"module:object"`, or `"module"` alone, with `[extras]` after it or not. |
+| `[tool.poetry.scripts]` | The same string, `{ callable = "module:object" }` or `{ reference = "module:object", type = "console" }`, with `extras` or not. |
+| `[options.entry_points]` in `setup.cfg`, `[entry_points]` with pbr | `name = module:object`, one a line, or separated by commas on a single line. |
+
+Each of the two files is read in full or not at all. One that is not counts as a file that
+cannot be analysed, whatever else it declares: it may name any function. That is so when an
+entry has no format above, such as `other = {}`, and when the file gives the package entry
+points or script files without listing what they call: `scripts`, `gui-scripts` or
+`entry-points` among the `dynamic` fields, `entry_points` in the `[options]` of `setup.cfg`,
+the `[tool.flit]` tables of flit before its version 4, or the script files of setuptools,
+hatchling, pdm, Poetry (`type = "file"`) and pbr.
 
 ## Rules
 
