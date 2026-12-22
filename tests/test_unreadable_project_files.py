@@ -1,0 +1,67 @@
+"""A project file the engine cannot read does not stop the check.
+
+The analysed project is not trusted, and any file of it may be written to stop the
+analyzer: nested deeper than Python parses, or holding a number of more digits than
+Python converts. The check leaves such a file out and goes on.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from coretrace_python import engine
+from coretrace_python.findings import Finding
+
+APPLICATION = "import subprocess\n\n\ndef run():\n    subprocess.run(input(), shell=True)\n"
+TOKEN = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
+DIGITS = "9" * 5000  # more than Python converts to an integer
+DEEP_JSON = {
+    "arrays": "[" * 300_000 + "]" * 300_000,
+    # Python 3.12 parses this one, and the engine does not read it to the end.
+    "objects": '{"a": ' * 3000 + f'"{TOKEN}"' + "}" * 3000,
+}
+DEEP_TOML = {
+    "arrays": "x = " + "[" * 3000 + "]" * 3000 + "\n",
+    "inline tables": "x = " + "{a = " * 3000 + "1" + "}" * 3000 + "\n",
+    # Some versions of Python refuse a key of more than a thousand parts.
+    "a header": "[" + ".".join(["a"] * 3000) + "]\nb = 1\n",
+    "a dotted key": ".".join(["a"] * 3000) + " = 1\n",
+}
+
+
+def check(root: Path, files: dict[str, str]) -> list[Finding]:
+    """What a check of ``files`` finds in them. The application beside them must be
+    analysed whatever they hold."""
+
+    for name, text in {"app.py": APPLICATION, **files}.items():
+        (root / name).write_text(text, encoding="utf-8")
+    analysis = engine.analyze_project(root, [engine.BUNDLED_PLUGINS])
+    assert [c.status for c in analysis.coverage.details] == ["analysed"]
+    assert [f.rule_id for f in analysis.findings if Path(str(f.span.source_id)).name == "app.py"] == ["command-injection"]
+    return [f for f in analysis.findings if Path(str(f.span.source_id)).name != "app.py"]
+
+
+# --------------------------------------------------------------------------- configuration
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        *(("config.json", text) for text in DEEP_JSON.values()),
+        *(("package-lock.json", text) for text in DEEP_JSON.values()),
+        *(("settings.toml", text) for text in DEEP_TOML.values()),
+        ("settings.toml", f"x = {DIGITS}\n"),
+    ],
+)
+def test_a_configuration_file_python_cannot_read_is_left_out(tmp_path: Path, name: str, text: str) -> None:
+    (secret,) = check(tmp_path, {name: text, "other.json": f'{{"token": "{TOKEN}"}}'})
+
+    assert (secret.rule_id, Path(str(secret.span.source_id)).name) == ("hardcoded-secret", "other.json")
+
+
+def test_a_secret_is_found_in_a_nested_configuration_file(tmp_path: Path) -> None:
+    (secret,) = check(tmp_path, {"config.json": '{"a": ' * 100 + f'"{TOKEN}"' + "}" * 100})
+
+    assert (secret.rule_id, Path(str(secret.span.source_id)).name) == ("hardcoded-secret", "config.json")
