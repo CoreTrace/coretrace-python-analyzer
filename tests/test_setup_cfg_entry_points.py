@@ -28,10 +28,11 @@ GROUPS = OPTIONS + "\n[options.entry_points]\n"
 SCRIPTS = GROUPS + "console_scripts =\n    valid = app:run\n"
 PBR = "[metadata]\nname = app\n\n[files]\npackages = app\n\n[entry_points]\n"
 
-# Each declares ``app:main``, and nothing else.
+# Each declares ``app:main``, and never ``app:helper``.
 MAIN = {
     "a line": GROUPS + "console_scripts =\n    other = app:main\n",
     "a single line": GROUPS + "console_scripts = other = app:main\n",
+    "a colon after the group": GROUPS + "console_scripts:\n    other = app:main\n",
     "no space around the equals sign": GROUPS + "console_scripts =\n    other=app:main\n",
     "spaces around the colon": GROUPS + "console_scripts =\n    other = app : main\n",
     "extras": GROUPS + "console_scripts =\n    other = app:main [a, b]\n",
@@ -45,6 +46,7 @@ MAIN = {
     "a name with a colon": GROUPS + "app.plugins =\n    a:b = app:main\n",
     "an interpolation in another section": SCRIPTS.replace("app:run", "app:main") + "\n[tool:pytest]\nname = app\naddopts = --cov=%(name)s\n",
     "a global option of another kind": GROUPS + "console_scripts =\n    other = app:main\n\n[global]\nverbose = 1\n",
+    "a group by default": "[DEFAULT]\napp.plugins = other = app:main\n\n" + SCRIPTS,
     "a group beside an empty one": GROUPS + "gui_scripts =\nconsole_scripts =\n    other = app:main\n",
     # setuptools tells groups and extras apart by case.
     "groups whose names differ by case": GROUPS + "App.plugins =\n    valid = app:run\napp.plugins =\n    other = app:main\n",
@@ -53,6 +55,7 @@ MAIN = {
     + "\n[options.extras_require]\nPDF = reportlab\npdf = reportlab\n\n[options.entry_points]\nconsole_scripts =\n    other = app:main\n",
     "options left empty": OPTIONS + "scripts =\nentry_points =\n" + GROUPS.removeprefix(OPTIONS) + "console_scripts =\n    other = app:main\n",
     "the section of pbr": PBR + "console_scripts =\n    other = app:main\n",
+    "the section of pbr beside that of setuptools": SCRIPTS + "\n[entry_points]\nconsole_scripts =\n    other = app:main\n",
     "a comma within extras on a single line, with pbr": PBR + "console_scripts = other = app:main [a, b]\n",
 }
 UNREADABLE = {
@@ -66,6 +69,8 @@ UNREADABLE = {
     "a comma within extras on a single line": GROUPS + "console_scripts = other = app:main [a, b]\n",
     "entries separated by commas, with pbr": PBR + "console_scripts = valid = app:run, other = app:main\n",
     "a percent sign": SCRIPTS + "    100% = app:main\n",
+    "a group given twice": GROUPS + "console_scripts = other = app:main\nconsole_scripts = valid = app:run\n",
+    "a group without a value": SCRIPTS + "gui_scripts\n",
     # Interpolations nested in one another take exponential time: none is expanded.
     "an interpolated group": GROUPS + "app.plugins = other = app:main\nconsole_scripts = %(app.plugins)s\n",
     "entries in another file": OPTIONS + "entry_points = file: entry_points.txt\n",
@@ -113,8 +118,9 @@ def test_an_entry_is_read_as_setuptools_reads_it(tmp_path: Path, setup_cfg: str)
     assert closed.fact(span(root, "helper"), 0) is not None
 
 
-def test_entries_separated_by_commas_on_a_single_line_are_all_read(tmp_path: Path) -> None:
-    root = project(tmp_path, GROUPS + "console_scripts = valid = app:run, other = app:main\n")
+@pytest.mark.parametrize("comma", [", ", ",", ", , "])
+def test_entries_separated_by_commas_on_a_single_line_are_all_read(tmp_path: Path, comma: str) -> None:
+    root = project(tmp_path, GROUPS + f"console_scripts = valid = app:run{comma}other = app:main\n")
 
     assert declared_entry_points(root) == ((SymbolId("python.app.main"), SymbolId("python.app.run")), ())
 
