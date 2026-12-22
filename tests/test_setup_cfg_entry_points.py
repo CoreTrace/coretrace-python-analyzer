@@ -44,6 +44,11 @@ MAIN = {
     "a name with a colon": GROUPS + "app.plugins =\n    a:b = app:main\n",
     "an interpolated group": GROUPS + "app.plugins = other = app:main\nconsole_scripts = %(app.plugins)s\n",
     "a group beside an empty one": GROUPS + "gui_scripts =\nconsole_scripts =\n    other = app:main\n",
+    # setuptools tells groups and extras apart by case.
+    "groups whose names differ by case": GROUPS + "App.plugins =\n    valid = app:run\napp.plugins =\n    other = app:main\n",
+    "a default group whose name differs by case": "[DEFAULT]\nApp.plugins = other = app:main\n\n" + GROUPS + "app.plugins = valid = app:run\n",
+    "extras whose names differ by case": OPTIONS
+    + "\n[options.extras_require]\nPDF = reportlab\npdf = reportlab\n\n[options.entry_points]\nconsole_scripts =\n    other = app:main\n",
     "options left empty": OPTIONS + "scripts =\nentry_points =\n" + GROUPS.removeprefix(OPTIONS) + "console_scripts =\n    other = app:main\n",
     "the section of pbr": "[metadata]\nname = app\n\n[files]\npackages = app\n\n[entry_points]\nconsole_scripts =\n    other = app:main\n",
 }
@@ -61,6 +66,10 @@ UNREADABLE = {
     "entries in another file, with a dash": OPTIONS + "entry-points = file: entry_points.txt\n",
     "entries as a text": OPTIONS + "entry_points =\n    [console_scripts]\n    other = app:main\n",
     "script files": SCRIPTS.replace("packages = find:", "packages = find:\nscripts = bin/tool"),
+    "entries in another file, in capitals": OPTIONS + "Entry_Points = file: entry_points.txt\n",
+    "script files, in capitals": OPTIONS + "Scripts = bin/tool\n",
+    "script files of pbr, in capitals": "[files]\npackages = app\nScripts =\n    bin/tool\n",
+    "script files by default, under an empty option that differs by case": "[DEFAULT]\nScripts = bin/tool\n\n" + OPTIONS + "scripts =\n",
     "script files of pbr": "[files]\npackages = app\nscripts =\n    bin/tool\n",
 }
 
