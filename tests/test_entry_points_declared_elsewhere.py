@@ -49,6 +49,8 @@ LISTED = {
     "data files of pdm": "[project]\nname = 'app'\n"
     + SCRIPTS
     + "\n[tool.pdm.build.wheel-data]\ndata = ['app.1']\n",
+    # An older pdm took a build script here; a current one has a table there.
+    "a build script of pdm": "[project]\nname = 'app'\n" + SCRIPTS + "\n[tool.pdm]\nbuild = 'build.py'\n",
     "flit since its version 4": "[project]\nname = 'app'\n" + SCRIPTS + "\n[tool.flit.module]\nname = 'app'\n",
 }
 
