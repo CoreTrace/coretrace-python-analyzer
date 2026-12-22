@@ -138,22 +138,25 @@ of the project cannot be analysed. Declaring a library closed may withdraw findi
 a caller outside it could make true. The world is not part of the cache key: switching it
 analyses no module again.
 
-The entry points are those of the `pyproject.toml` and the `setup.cfg` at the root of the
-project, each section in the format the packaging tools give it:
+The entry points are those of the `pyproject.toml` and the `setup.cfg` in the directory
+given to `--check`, each section in the format the packaging tools give it:
 
 | Section | An entry |
 |---|---|
-| `[project.scripts]`, `[project.gui-scripts]`, `[project.entry-points.<group>]`, `[tool.poetry.plugins.<group>]` | A string: `"module:object"`, or `"module"` alone, with `[extras]` after it or not. |
+| `[project.scripts]`, `[project.gui-scripts]`, `[project.entry-points.<group>]`, `[tool.poetry.plugins.<group>]`, `[tool.flit.scripts]`, `[tool.flit.entrypoints.<group>]` | A string: `"module:object"`, or `"module"` alone, with `[extras]` after it or not. |
 | `[tool.poetry.scripts]` | The same string, `{ callable = "module:object" }` or `{ reference = "module:object", type = "console" }`, with `extras` or not. |
-| `[options.entry_points]` in `setup.cfg`, `[entry_points]` with pbr | `name = module:object`, one a line, or separated by commas on a single line. |
+| `[build-system]` | The same string, as the `build-backend` of a project that builds itself (`backend-path`): pip calls the functions of that module. |
+| `[options.entry_points]` in `setup.cfg` | `name = module:object`, the object written as above, one a line, or separated by commas on a single line. |
+| `[entry_points]` in `setup.cfg`, for pbr | The same, one a line. |
 
-Each of the two files is read in full or not at all. One that is not counts as a file that
-cannot be analysed, whatever else it declares: it may name any function. That is so when an
-entry has no format above, such as `other = {}`, and when the file gives the package entry
-points or script files without listing what they call: `scripts`, `gui-scripts` or
-`entry-points` among the `dynamic` fields, `entry_points` in the `[options]` of `setup.cfg`,
-the `[tool.flit]` tables of flit before its version 4, or the script files of setuptools,
-hatchling, pdm, Poetry (`type = "file"`) and pbr.
+Each file is read in full or not at all. One that is not counts as a file that cannot be
+analysed, whatever else it declares: it may name any function. That is so when an entry has
+no format above, such as `other = {}`, when its name holds an equals sign, by which it would
+declare another, when a group of `setup.cfg` holds a percent sign, as an interpolation does
+(`%(name)s`), and when the file declares entry points or script files where the analyzer does
+not read them: `scripts`, `gui-scripts` or `entry-points` among the `dynamic` fields,
+`entry_points` in the `[options]` of `setup.cfg`, or the script files of setuptools,
+hatchling (in `hatch.toml` too), pdm, uv, Poetry (`type = "file"`) and pbr.
 
 Nothing else outside the project's Python files is looked at. The packaging of a project
 below the root, a script without the `.py` extension, a notebook, a task runner or a
