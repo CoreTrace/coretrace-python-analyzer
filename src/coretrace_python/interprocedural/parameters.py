@@ -515,41 +515,47 @@ def _poetry_script(value: object) -> object:
     raise _UnreadDeclaration("a Poetry script that names no object")
 
 
-# The fields of ``[project]`` that declare entry points, and the tables of flit before its
-# version 4, which also read ``entry_points.txt``.
+# Where a ``pyproject.toml`` gives its package entry points or script files the engine does
+# not read: the tables of flit before its version 4, which also read ``entry_points.txt``,
+# and the script files of setuptools, hatchling and pdm.
+_PYPROJECT_ELSEWHERE = (
+    ("tool", "flit", "metadata"),
+    ("tool", "flit", "scripts"),
+    ("tool", "flit", "entrypoints"),
+    ("tool", "setuptools", "script-files"),
+    ("tool", "hatch", "build", "targets", "wheel", "shared-scripts"),
+    ("tool", "pdm", "build", "wheel-data", "scripts"),
+)
+# The fields of ``[project]`` that declare entry points. A ``dynamic`` one is left to the
+# build backend, which may add to the entries listed.
 _ENTRY_POINT_FIELDS = ("scripts", "gui-scripts", "entry-points")
-_FORMER_FLIT_TABLES = ("metadata", "scripts", "entrypoints")
 
 
-def _declared_elsewhere(project: Mapping[str, object], tools: Mapping[str, object]) -> bool:
-    """Whether a ``pyproject.toml`` gives its package entry points or script files that
-    the engine does not read: left to the build backend, which may add to those listed,
-    or declared as setuptools and flit do."""
+def _at(table: object, *keys: str) -> object:
+    """What ``table`` holds at the path ``keys``; an empty table where there is nothing."""
 
-    dynamic = project.get("dynamic", [])
-    flit = _table(tools.get("flit", {}))
-    return (
-        not isinstance(dynamic, list)
-        or any(field in dynamic for field in _ENTRY_POINT_FIELDS)
-        or any(table in flit for table in _FORMER_FLIT_TABLES)
-        or bool(_table(tools.get("setuptools", {})).get("script-files"))
-    )
+    for key in keys:
+        table = _table(table).get(key, {})
+    return table
 
 
 def _pyproject_objects(text: str) -> list[SymbolId]:
     """The objects a ``pyproject.toml`` names as entry points, every one of them."""
 
     data = tomllib.loads(text)
-    project, tools = _table(data.get("project", {})), _table(data.get("tool", {}))
-    if _declared_elsewhere(project, tools):
+    dynamic = _table(_at(data, "project")).get("dynamic", [])
+    if (
+        not isinstance(dynamic, list)
+        or any(field in dynamic for field in _ENTRY_POINT_FIELDS)
+        or any(_at(data, *keys) for keys in _PYPROJECT_ELSEWHERE)
+    ):
         raise _UnreadDeclaration("entry points the file does not list")
-    poetry = _table(tools.get("poetry", {}))
-    tables = [project.get("scripts", {}), project.get("gui-scripts", {})]
-    for groups in (project.get("entry-points", {}), poetry.get("plugins", {})):
+    tables = [_at(data, "project", "scripts"), _at(data, "project", "gui-scripts")]
+    for groups in (_at(data, "project", "entry-points"), _at(data, "tool", "poetry", "plugins")):
         tables.extend(_table(groups).values())
     entries = [entry for table in tables for entry in _table(table).values()]
     # Poetry's own scripts alone may be tables.
-    entries.extend(_poetry_script(entry) for entry in _table(poetry.get("scripts", {})).values())
+    entries.extend(_poetry_script(entry) for entry in _table(_at(data, "tool", "poetry", "scripts")).values())
     return [_object(entry) for entry in entries]
 
 
