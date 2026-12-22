@@ -133,3 +133,53 @@ def test_the_note_of_a_dependency_file_is_placed_on_it_whatever_its_path(
     (note,) = check(root, {})
 
     assert str(note.span.source_id) == str(root.resolve() / "pyproject.toml")
+
+
+# --------------------------------------------------------------------------- links
+
+
+def link_nowhere(path: Path) -> None:
+    """A link the system cannot follow, as one into a directory the user may not enter:
+    it leads to a name longer than any file may have."""
+
+    path.parent.mkdir(exist_ok=True)
+    path.symlink_to("x" * 300)
+
+
+@pytest.mark.parametrize("name", [".env", "config.json", "settings.toml", "templates/page.html"])
+def test_a_link_that_cannot_be_followed_does_not_stop_the_check(tmp_path: Path, name: str) -> None:
+    link_nowhere(tmp_path / name)
+
+    assert check(tmp_path, {}) == []
+
+
+@pytest.mark.parametrize("name", ["requirements.txt", "pyproject.toml", "uv.lock", "advisories.json", "coretrace-policy.toml"])
+def test_a_file_of_the_project_that_is_such_a_link_is_reported(tmp_path: Path, name: str) -> None:
+    link_nowhere(tmp_path / name)
+
+    (note,) = check(tmp_path, {})
+
+    assert (note.rule_id, Path(str(note.span.source_id)).name) == ("syntax-error", name)
+
+
+def test_a_module_that_is_such_a_link_is_not_covered(tmp_path: Path) -> None:
+    link_nowhere(tmp_path / "linked.py")
+    (tmp_path / "app.py").write_text(APPLICATION, encoding="utf-8")
+
+    analysis = engine.analyze_project(tmp_path, [engine.BUNDLED_PLUGINS])
+
+    assert {Path(c.path).name: c.status for c in analysis.coverage.details} == {"app.py": "analysed", "linked.py": "unreadable"}
+    assert [(f.rule_id, Path(str(f.span.source_id)).name) for f in analysis.findings] == [
+        ("syntax-error", "linked.py"),
+        ("command-injection", "app.py"),
+    ]
+
+
+@pytest.mark.parametrize("name", ["pyvenv.cfg", "__init__.py"])
+def test_the_modules_beside_such_a_link_are_analysed(tmp_path: Path, name: str) -> None:
+    link_nowhere(tmp_path / "package" / name)
+    (tmp_path / "package" / "app.py").write_text(APPLICATION, encoding="utf-8")
+
+    analysis = engine.analyze_project(tmp_path, [engine.BUNDLED_PLUGINS])
+
+    assert ("command-injection", "app.py") in [(f.rule_id, Path(str(f.span.source_id)).name) for f in analysis.findings]
