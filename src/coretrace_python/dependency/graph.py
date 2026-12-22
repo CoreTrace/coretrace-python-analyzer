@@ -26,6 +26,9 @@ from coretrace_python.source.positions import Pointer, TomlPositions, file_locat
 
 _REQUIREMENT = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(\[[^\]]*\])?\s*(.*)$")
 _CLAUSE = re.compile(r"^(===|==|!=|<=|>=|~=|<|>|\^)\s*([0-9][0-9A-Za-z.*+!-]*)$")
+# The number a part of a version starts with: its first 640 digits, which Python converts
+# whatever limit it is given, are enough to order it among the versions a package has.
+_NUMBER = re.compile(r"0*(\d{1,640})")
 
 
 def normalize(name: str) -> str:
@@ -40,10 +43,10 @@ class Version:
     def parse(cls, text: str) -> Version:
         parts: list[int] = []
         for piece in text.strip().split("."):
-            digits = re.match(r"\d+", piece)
+            digits = _NUMBER.match(piece)
             if digits is None:
                 break
-            parts.append(int(digits.group()))
+            parts.append(int(digits.group(1)))
             if digits.end() != len(piece):
                 break
         return cls(tuple(parts) or (0,))
