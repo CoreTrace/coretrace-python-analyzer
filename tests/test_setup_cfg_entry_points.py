@@ -80,6 +80,9 @@ UNREADABLE = {
     "a section with two dots": OPTIONS + "\n[options..entry_points]\nconsole_scripts =\n    other = app:main\n",
     "a section without its dot": OPTIONS + "\n[optionsentry_points]\nconsole_scripts =\n    other = app:main\n",
     "script files in a section with a dot after it": SCRIPTS + "\n[options.]\nscripts = bin/tool\n",
+    # Older versions of setuptools read these two, and current ones refuse them.
+    "entries in a section with a dot after it": OPTIONS + "\n[options.entry_points.]\nconsole_scripts =\n    other = app:main\n",
+    "entries in a section that says options twice": OPTIONS + "\n[options.optionsentry_points]\nconsole_scripts =\n    other = app:main\n",
     # Every option of ``[global]`` is an attribute of the distribution.
     "entries as a global option": SCRIPTS + "\n[global]\nentry_points =\n    [console_scripts]\n    other = app:main\n",
     "entries as a global option, with a dash": SCRIPTS + "\n[global]\nentry-points =\n    [console_scripts]\n    other = app:main\n",
