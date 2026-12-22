@@ -9,6 +9,7 @@ from __future__ import annotations
 import configparser
 import re
 import tomllib
+import unicodedata
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -46,7 +47,8 @@ def _object(reference: object) -> SymbolId:
     """The object, or the module alone, that an entry names by an object reference."""
 
     match = _OBJECT_REFERENCE.fullmatch(reference) if isinstance(reference, str) and _one_line(reference) else None
-    if match is None:
+    # Python puts the names of a script in normal form, so it would call another function.
+    if match is None or not unicodedata.is_normalized("NFKC", match[0]):
         raise _UnreadDeclaration(f"not an object reference: {reference!r}")
     module, attribute = match.groups()
     return module_symbol(module) if attribute is None else project_symbol(module, attribute)
