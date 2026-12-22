@@ -188,8 +188,10 @@ def test_a_build_backend_of_the_project_makes_its_hooks_unknown_in_both_worlds(t
         assert closed.reason(span(root, name)) == "its module is handed on in the packaging"
 
 
-def test_a_build_backend_the_project_requires_names_none_of_its_functions(tmp_path: Path) -> None:
-    root = project(tmp_path, f"[build-system]\nrequires = ['app']\nbuild-backend = 'app'\n\n{SCRIPTS}\nvalid = 'app:run'\n")
+# pip takes an empty path for none.
+@pytest.mark.parametrize("path", ["", "backend-path = []\n"])
+def test_a_build_backend_the_project_requires_names_none_of_its_functions(tmp_path: Path, path: str) -> None:
+    root = project(tmp_path, f"[build-system]\nrequires = ['app']\nbuild-backend = 'app'\n{path}\n{SCRIPTS}\nvalid = 'app:run'\n")
 
     closed = engine.analyze_project(root, [], world=AnalysisWorld.CLOSED).parameter_facts
 
