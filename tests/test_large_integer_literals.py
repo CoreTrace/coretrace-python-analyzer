@@ -145,3 +145,16 @@ def test_an_integer_python_does_not_write_is_recorded_as_a_constant_too_long_to_
 
     assert call.positional == (ConstantArgument(None),)
     assert call.keywords == (("mode", ConstantArgument(None)),)
+
+
+def test_a_random_value_stored_under_an_integer_python_does_not_write_is_not_named_by_it(tmp_path: Path) -> None:
+    (tmp_path / "app.py").write_text(
+        "import random\n\n\ndef fill(table):\n"
+        f"    table[{UNWRITABLE}] = random.random()\n"
+        "    table['session_token'] = random.random()\n",
+        encoding="utf-8",
+    )
+
+    findings = engine.analyze_project(tmp_path, [PLUGINS]).findings
+
+    assert [(finding.rule_id, finding.span.start_line) for finding in findings] == [("weak-random", 6)]
