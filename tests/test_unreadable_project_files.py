@@ -65,3 +65,23 @@ def test_a_secret_is_found_in_a_nested_configuration_file(tmp_path: Path) -> Non
     (secret,) = check(tmp_path, {"config.json": '{"a": ' * 100 + f'"{TOKEN}"' + "}" * 100})
 
     assert (secret.rule_id, Path(str(secret.span.source_id)).name) == ("hardcoded-secret", "config.json")
+
+
+# --------------------------------------------------------------------------- dependency files
+
+
+@pytest.mark.parametrize("name", ["pyproject.toml", "poetry.lock", "uv.lock"])
+@pytest.mark.parametrize(
+    ("text", "reason"),
+    [
+        (DEEP_TOML["arrays"], "nested too deeply for Python's parser"),
+        (DEEP_TOML["inline tables"], "nested too deeply for Python's parser"),
+        (f"x = {DIGITS}\n", "Exceeds the limit (4300 digits)"),
+    ],
+    ids=["arrays", "inline tables", "a number"],
+)
+def test_a_dependency_file_python_cannot_parse_is_reported(tmp_path: Path, name: str, text: str, reason: str) -> None:
+    (note,) = check(tmp_path, {name: text})
+
+    assert (note.rule_id, Path(str(note.span.source_id)).name) == ("syntax-error", name)
+    assert f"{name}: {reason}" in note.message
