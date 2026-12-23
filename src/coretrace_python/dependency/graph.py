@@ -30,7 +30,7 @@ from coretrace_python.source.positions import Pointer, TomlPositions, file_locat
 
 # A name, its extras and its versions, in parentheses or not.
 _REQUIREMENT = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(\[[^\]]*\])?\s*\(?(.*?)\)?$", re.DOTALL)
-_CLAUSE = re.compile(r"^(===|==|!=|<=|>=|~=|<|>|\^|~)\s*([0-9][0-9A-Za-z.*+!-]*)$")
+_CLAUSE = re.compile(r"^(===|==|!=|<=|>=|~=|<|>|\^|~)\s*([vV]?[0-9][0-9A-Za-z.*+!-]*)$")
 _NAME = re.compile(r"[a-z\d]([a-z\d._-]*[a-z\d])?", re.ASCII | re.IGNORECASE)
 # A version as PEP 440 defines it (appendix B): Poetry and uv read no other in a lock file.
 _PEP_440 = re.compile(
@@ -54,7 +54,7 @@ class Version:
     @classmethod
     def parse(cls, text: str) -> Version:
         parts: list[int] = []
-        for piece in text.strip().split("."):
+        for piece in text.strip().lstrip("vV").split("."):
             digits = _NUMBER.match(piece)
             if digits is None:
                 break
@@ -565,7 +565,7 @@ def _translated(constraint: str) -> str:
     alternatives: list[str] = []
     for alternative in re.split(r"\|\|?", text):
         # A space beside a hyphen separates nothing: ``1.0 - 2.0`` is no constraint.
-        clauses = [re.sub(r"^=?(?=\d)", "==", clause) for clause in re.split(r"(?<!-)[\s,]+(?!-)", alternative)]
+        clauses = [re.sub(r"^=?(?=[vV]?\d)", "==", clause) for clause in re.split(r"(?<!-)[\s,]+(?!-)", alternative)]
         alternatives.append(",".join(filter(_CLAUSE.match, clauses)))
     return _any_of(alternatives)
 
