@@ -6,9 +6,11 @@ a vulnerable one; one allowed more is reported for versions that are never insta
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
-from coretrace_python.dependency import Requirement, parse_dependencies
+from coretrace_python.dependency import Requirement, parse_dependencies, render_sbom
 from coretrace_python.source import SourceId, SourceManager, SourceSpan
 
 
@@ -245,3 +247,38 @@ def test_a_version_may_start_with_a_v(specifier: str, versions: str) -> None:
 )
 def test_a_version_of_poetry_may_start_with_a_v(constraint: str, versions: str) -> None:
     assert allowed(poetry(f"'{constraint}'"), VERSIONS) == versions
+
+
+@pytest.mark.parametrize(
+    ("specifier", "allowed_versions"),
+    [
+        ("==1!2.0", "1!2.0"),
+        (">=1!2.0", "1!2.0 1!2.5 1!3.0 2!1.0"),
+        ("<1!2.0", "0.9 2.0 3.0 1!1.0"),
+        ("~=1!2.0", "1!2.0 1!2.5"),
+        ("==1!2.*", "1!2.0 1!2.5"),
+        ("==0!2.0", "2.0"),
+        ("==2.0", "2.0"),
+        (">2.0", "3.0 1!1.0 1!2.0 1!2.5 1!3.0 2!1.0"),
+    ],
+)
+def test_an_epoch_comes_before_every_number_of_a_version(specifier: str, allowed_versions: str) -> None:
+    requirement = declared("requirements.txt", f"foo{specifier}\n")
+
+    assert allowed(requirement, "0.9 2.0 3.0 1!1.0 1!2.0 1!2.5 1!3.0 2!1.0") == allowed_versions
+
+
+def test_a_bill_of_materials_gives_the_epoch() -> None:
+    graph = parse_dependencies(SourceManager().add_source("requirements.txt", "foo==1!2.0\n"))
+
+    (component,) = json.loads(render_sbom(graph, [], "tool", "1"))["components"]
+
+    assert (component["purl"], component["version"]) == ("pkg:pypi/foo@1!2.0", "1!2.0")
+
+
+def test_the_vulnerable_versions_after_an_epoch_are_found() -> None:
+    requirement = declared("requirements.txt", "foo>1!2.0\n")
+
+    assert requirement.may_match("<1!2.1")
+    assert not requirement.may_match("<3.0")
+    assert not declared("requirements.txt", "foo==1!2.0\n").may_match("<3.0")
