@@ -203,7 +203,7 @@ class Requirement:
         specifier = ",".join(" ".join(part.split()) for part in match.group(3).split(",") if part.strip())
         pinned = None
         clauses = [c for c in specifier.split(",") if c]
-        if len(clauses) == 1 and clauses[0].startswith("==") and not clauses[0].endswith(".*"):
+        if len(clauses) == 1 and clauses[0].startswith("==") and not clauses[0].endswith(".*") and "||" not in specifier:
             pinned = Version.parse(clauses[0].lstrip("="))
         return cls(normalize(match.group(1)), specifier, SourceSpan(source_id, line, 1), pinned, optional)
 
@@ -539,9 +539,22 @@ def _constraint(spec: object, where: str, refused: list[str]) -> str:
 
     if isinstance(spec, dict):
         spec, where = spec.get("version", ""), f"{where}.version"
-    specifier = _of(str, spec, where, refused).strip()
-    # Poetry takes a version alone, or after a single equals sign, for that version.
-    return "" if specifier == "*" else re.sub(r"^=?\s*(?=\d)", "==", specifier)
+    return _translated(_of(str, spec, where, refused))
+
+
+def _translated(constraint: str) -> str:
+    """Poetry's ``constraint`` as ``Requirement`` writes one. Poetry takes a version alone,
+    or after a single equals sign, for that version, a space for a comma, and one bar for
+    two; an older one takes an ``x`` for a star. A clause in no format, as a star is,
+    leaves any version."""
+
+    text = re.sub(r"([<>=!~^])\s+", r"\1", re.sub(r"\b[xX]\b", "*", constraint))
+    alternatives: list[str] = []
+    for alternative in re.split(r"\|\|?", text):
+        # A space beside a hyphen separates nothing: ``1.0 - 2.0`` is no constraint.
+        clauses = [re.sub(r"^=?(?=\d)", "==", clause) for clause in re.split(r"(?<!-)[\s,]+(?!-)", alternative)]
+        alternatives.append(",".join(filter(_CLAUSE.match, clauses)))
+    return " || ".join(alternatives) if all(alternatives) else ""
 
 
 def _named(value: object, where: str, refused: list[str], uv: bool) -> Iterator[tuple[int, dict[str, Any], str]]:
