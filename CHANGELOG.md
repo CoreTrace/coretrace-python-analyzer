@@ -176,6 +176,8 @@
   `foo1-2-3`, whose vulnerabilities were missed and which the bill of materials listed.
   `~1.2` allows the 1.2 releases only. Clauses may be separated by spaces, alternatives by
   `|` or `||`, and an array allows what each of its constraints does.
+- So are the versions of any specifier: those in parentheses, `foo (>=1,<2)`, those `!=1.*`
+  leaves, and those written with a leading `v` or an epoch.
 
 ## 0.25.0 (2026-11-01)
 
