@@ -403,3 +403,13 @@ def test_the_vulnerable_versions_after_an_epoch_are_found() -> None:
     assert requirement.may_match("<1!2.1")
     assert not requirement.may_match("<3.0")
     assert not declared("requirements.txt", "foo==1!2.0\n").may_match("<3.0")
+
+
+@pytest.mark.parametrize("specifier", ["==${FOO_VERSION}", "==%(foo)s", "==", "===one"])
+def test_a_pin_to_no_version_allows_any(specifier: str) -> None:
+    """pip puts the value of an environment variable in its place."""
+
+    requirement = declared("requirements.txt", f"foo{specifier}\n")
+
+    assert requirement.pinned is None
+    assert allowed(requirement, VERSIONS) == VERSIONS
