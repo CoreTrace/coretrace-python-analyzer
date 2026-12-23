@@ -140,6 +140,29 @@ def test_a_package_locked_at_another_is_reported_and_may_be_at_any(name: str, ve
     assert [(r.name, r.specifier, r.pinned, r.locked) for r in graph.requirements] == [("good", "", None, None)]
 
 
+@pytest.mark.parametrize("name", ["", " ", "@@", "foo-", "foo bar", "fo\u00f6", "\u0661"])
+def test_a_name_uv_refuses_is_reported(name: str) -> None:
+    package = read("uv.lock", f"[[package]]\nname = '{name}'\nversion = '1.0'\n{REGISTRY}\n{UV_GOOD}")
+    dependency = read("uv.lock", UV_GOOD + f"dependencies = [{{name = '{name}'}}]\n")
+
+    assert (package.names, package.errors) == (("good",), ("uv.lock: package[0].name must be a package name",))
+    assert (dependency.names, dependency.errors) == (("good",), ("uv.lock: package[0].dependencies[0].name must be a package name",))
+
+
+@pytest.mark.parametrize("name", ["a", "7z", "A.b_c--d", "foo.bar"])
+def test_a_name_uv_reads_is_not_reported(name: str) -> None:
+    graph = read("uv.lock", f"[[package]]\nname = '{name}'\nversion = '1.0'\n{REGISTRY}dependencies = [{{name = '{name}'}}]\n")
+
+    assert ([r.locked for r in graph.requirements], graph.errors) == (["1.0"], ())
+
+
+@pytest.mark.parametrize("name", ["", "@@"])
+def test_a_name_poetry_reads_is_not_reported(name: str) -> None:
+    graph = read("poetry.lock", f"[[package]]\nname = '{name}'\nversion = '1.0'\n\n{GOOD}")
+
+    assert ("good" in graph.names, graph.errors) == (True, ())
+
+
 # Poetry reads neither key, whatever it holds.
 @pytest.mark.parametrize("key", ["optional-dependencies = []", "optional-dependencies = {x = 'foo'}", "dev-dependencies = []", "source = {editable = 1}"])
 def test_what_only_uv_reads_of_a_package_does_not_make_a_lock_of_poetry_malformed(key: str) -> None:
