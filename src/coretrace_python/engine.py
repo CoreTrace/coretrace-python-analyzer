@@ -493,34 +493,34 @@ def analyze_project(
     for error in dependencies.errors:
         # An error starts with the path of its file, which may hold colons too.
         path = next((path for path in dependency_files if error.startswith(f"{path}: ")), root)
-        findings.append(_note("syntax-error", error, _registered(sources, str(path)), 1))
+        findings.append(_note("syntax-error", error, SourceId(str(path)), 1))
     advisory_paths = _advisory_paths(root, advisory_files)
     file_advisories: list[tuple[Path, tuple[Advisory, ...]]] = []
     for path in advisory_paths:
         try:
             file_advisories.append((path, load_advisories(path)))
         except AdvisoryFileError as error:
-            findings.append(_note("syntax-error", str(error), sources.add_source(str(path), ""), 1))
+            findings.append(_note("syntax-error", str(error), SourceId(str(path)), 1))
     policy = Policy()
     policy_path = policy_file if policy_file is not None else root / POLICY_FILE
     if policy_file is not None or holds_file(policy_path):
         try:
             policy = load_policy(policy_path)
         except AdvisoryFileError as error:
-            findings.append(_note("syntax-error", str(error), sources.add_source(str(policy_path), ""), 1))
+            findings.append(_note("syntax-error", str(error), SourceId(str(policy_path)), 1))
     modules: dict[str, nodes.Module] = {}
     files: dict[str, SourceFile] = {}
     unreadable: list[tuple[Path, str]] = []
     coverage: list[FileCoverage] = []
     named = name_modules(root, discover_sources(root, sources, unreadable))
     for path, reason in unreadable:
-        findings.append(_note("syntax-error", f"{path}: {reason}", sources.add_source(str(path), ""), 1))
+        findings.append(_note("syntax-error", f"{path}: {reason}", SourceId(str(path)), 1))
         coverage.append(FileCoverage(str(path), "unreadable", 0, 0))
     for name, source in named.items():
         try:
             modules[name] = build_hir(source)
         except (ParseError, HIRBuildError) as error:
-            findings.append(_note("syntax-error", str(error), source, 1))
+            findings.append(_note("syntax-error", str(error), source.source_id, 1))
             coverage.append(FileCoverage(str(source.source_id), "syntax-error", 0, 0))
             continue
         files[name] = source
@@ -548,7 +548,7 @@ def analyze_project(
         try:
             imports[name] = manager.get(ImportAnalysis)
         except (ImportResolutionError, ScopeError) as error:
-            findings.append(_note("syntax-error", str(error), files[name], 1))
+            findings.append(_note("syntax-error", str(error), files[name].source_id, 1))
             coverage.append(FileCoverage(str(files[name].source_id), "syntax-error", 0, 0))
             continue
         analysable[name] = manager
@@ -882,12 +882,12 @@ def _ambiguity_notes(graph: ModuleGraph, shared: Mapping[str, list[str]], root: 
                 f"python.{import_name}.* may name a function of either, and an import of "
                 f"'{import_name}' resolves only from its own root"
             )
-            notes.append(_note("ambiguous-module", message, graph.source(name), 1))
+            notes.append(_note("ambiguous-module", message, graph.source(name).source_id, 1))
     for name in graph.modules:
         for import_name in sorted(graph.unresolved(name)):
             candidates = " or ".join(located(other) for other in having[import_name])
             message = f"'{import_name}' imported here is {candidates}: calls into it are not followed"
-            notes.append(_note("ambiguous-module", message, graph.source(name), 1))
+            notes.append(_note("ambiguous-module", message, graph.source(name).source_id, 1))
     return notes
 
 
@@ -1282,23 +1282,13 @@ def _withdraw(findings: Sequence[Finding], facts: ParameterFacts) -> tuple[list[
     return kept, tuple(withdrawn)
 
 
-def _registered(sources: SourceManager, path: str) -> SourceFile:
-    """The source ``path`` names: the one already read, as a dependency file that did not
-    parse is, else an empty one to place a note on."""
-
-    try:
-        return sources.get(SourceId(path))
-    except KeyError:
-        return sources.add_source(path, "")
-
-
-def _note(rule_id: str, message: str, source: SourceFile, line: int) -> Finding:
+def _note(rule_id: str, message: str, source: SourceId, line: int) -> Finding:
     return Finding(
         rule_id=rule_id,
         message=message,
         severity=Severity.INFO,
         confidence=Confidence.HIGH,
-        span=SourceSpan(source.source_id, line, 1),
+        span=SourceSpan(source, line, 1),
     )
 
 
