@@ -224,7 +224,8 @@ class Requirement:
         wheel = _wheel(specifier) if specifier.startswith("@") else None
         pinned = None if wheel is None else Version.parse(wheel.group(2))
         clauses = [c for c in specifier.split(",") if c]
-        if len(clauses) == 1 and clauses[0].startswith("==") and not clauses[0].endswith(".*") and "||" not in specifier:
+        # A version may be given by a variable (``==${FOO_VERSION}``), or be one of two (``||``).
+        if len(clauses) == 1 and clauses[0].startswith("==") and not clauses[0].endswith(".*") and _CLAUSE.match(clauses[0]):
             pinned = Version.parse(clauses[0].lstrip("="))
         return cls(normalize(match.group(1)), specifier, SourceSpan(source_id, line, 1), pinned, optional)
 
