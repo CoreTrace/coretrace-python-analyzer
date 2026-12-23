@@ -219,6 +219,21 @@ def test_the_declarations_packaging_accepts_are_read() -> None:
     assert [r.name for r in graph.requirements if r.optional] == ["c", "j"]
 
 
+@pytest.mark.parametrize(
+    ("text", "specifier"),
+    [
+        (PROJECT + 'dependencies = ["""good>=1,\n    <3"""]\n', ">=1,<3"),
+        (POETRY + '\n[tool.poetry.dependencies]\ngood = """\n^1.0 ||\n^3.0\n"""\n', "^1.0 || ^3.0"),
+        (PROJECT + 'dependencies = ["""good' + " " * 2000 + '>=1,\n<3"""]\n', ">=1,<3"),
+    ],
+    ids=["for uv", "for Poetry", "far apart"],
+)
+def test_a_requirement_may_take_several_lines(text: str, specifier: str) -> None:
+    graph = read("pyproject.toml", text)
+
+    assert (graph.errors, [(r.name, r.specifier) for r in graph.requirements]) == ((), [("good", specifier)])
+
+
 @pytest.mark.parametrize("text", ["", "[tool.other]\nx = 1\n", "[project]\nname = 'app'\n", "[tool.poetry]\n", "[build-system]\nrequires = []\n"])
 def test_a_pyproject_without_dependencies_declares_none(text: str) -> None:
     graph = read("pyproject.toml", text)
