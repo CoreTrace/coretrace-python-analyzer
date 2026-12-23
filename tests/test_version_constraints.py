@@ -9,7 +9,7 @@ from __future__ import annotations
 import pytest
 
 from coretrace_python.dependency import Requirement, parse_dependencies
-from coretrace_python.source import SourceManager
+from coretrace_python.source import SourceId, SourceManager, SourceSpan
 
 
 def declared(name: str, text: str) -> Requirement:
@@ -159,3 +159,41 @@ def test_versions_in_parentheses_are_read_as_those_without(text: str, versions: 
 
     assert allowed(listed, VERSIONS) == allowed(published, VERSIONS) == versions
     assert (listed.pinned is not None) is (published.pinned is not None) is (versions == "1.2.3")
+
+
+# --------------------------------------------------------------------------- requirements.txt
+
+HASHES = " \\\n    --hash=sha256:00 \\\n    --hash=sha256:11\n"
+
+
+@pytest.mark.parametrize(
+    ("text", "versions"),
+    [
+        ("foo>=1.2,\\\n    <2.0\n", "1.2 1.2.2 1.2.3 1.2.4 1.2.9 1.3 1.9"),
+        ("foo>=1.\\\n2,<2.0\n", "1.2 1.2.2 1.2.3 1.2.4 1.2.9 1.3 1.9"),
+        ("foo \\\n  >=1.2 \\\n  ,<2.0" + HASHES, "1.2 1.2.2 1.2.3 1.2.4 1.2.9 1.3 1.9"),
+        ("foo>=1.2,<2.0 --hash=sha256:00\n", "1.2 1.2.2 1.2.3 1.2.4 1.2.9 1.3 1.9"),
+        ("foo>=1.2,<2.0 -C key=value\n", "1.2 1.2.2 1.2.3 1.2.4 1.2.9 1.3 1.9"),
+        ("foo==1.2.3" + HASHES, "1.2.3"),
+        ("foo==1.2.3 ; python_version > '3.8'" + HASHES, "1.2.3"),
+        ("foo==1.2.3 \\", "1.2.3"),
+        ("foo==1.2.3  # why\n", "1.2.3"),
+    ],
+)
+def test_a_requirement_goes_on_after_a_backslash_and_ends_at_its_options(text: str, versions: str) -> None:
+    requirement = declared("requirements.txt", "# The only one.\n\n" + text)
+
+    assert allowed(requirement, VERSIONS) == versions
+    assert (requirement.pinned is not None) is (versions == "1.2.3")
+    assert requirement.span == SourceSpan(SourceId("requirements.txt"), 3, 1)
+
+
+def test_a_comment_is_not_continued() -> None:
+    """As pip joins lines: the backslash of a comment is part of it, and a comment ends the
+    line before it."""
+
+    text = "# not this one \\\nfoo==1.2.3\nbar==1.0 \\\n# nor this one \\\nbaz==2.0\n"
+
+    graph = parse_dependencies(SourceManager().add_source("requirements.txt", text))
+
+    assert [(r.name, r.specifier, r.span.start_line) for r in graph.requirements] == [("bar", "==1.0", 3), ("baz", "==2.0", 5), ("foo", "==1.2.3", 2)]
