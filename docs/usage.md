@@ -606,6 +606,11 @@ from a URL or a path, with `-e` or not, is the package its `#egg=` names, at the
 given there or at any, or the one the name of a wheel gives, at its version. A pin to a
 variable, `foo==${VERSION}`, allows any version.
 
+When one file declares or locks a package several times, for several versions of Python for
+instance, only the last counts. A package declared elsewhere is not known: in `setup.py`,
+`setup.cfg`, `[dependency-groups]`, `[tool.uv]`, a Poetry group, or a requirements file that
+is not at the root or has another name.
+
 `affected_symbols` are the functions the fix changed; `entry_points` the public APIs
 through which a project reaches them, each with the justification that ties it to the
 fix — the commit, or the call path — and the `conditions` under which it is affected. A
