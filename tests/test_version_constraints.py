@@ -12,6 +12,7 @@ import pytest
 
 from coretrace_python.dependency import Requirement, parse_dependencies, render_sbom
 from coretrace_python.source import SourceId, SourceManager, SourceSpan
+from coretrace_python.source.positions import file_location
 
 
 def declared(name: str, text: str) -> Requirement:
@@ -138,6 +139,23 @@ def test_only_a_constraint_that_allows_one_version_pins_it(constraint: str, pinn
 )
 def test_an_array_allows_what_each_of_its_constraints_allows(constraints: str, versions: str) -> None:
     assert allowed(poetry(constraints), VERSIONS) == versions
+
+
+@pytest.mark.parametrize("constraint", ["1.2.3", ">=1.0 <2.0", "^1.0||^2.0", "~1.2", "=1.*", "^1.0"])
+def test_a_constraint_without_a_line_is_told_apart_as_0_25_0_tells_it(constraint: str) -> None:
+    """A baseline holds the digest of such a place: another one would report again what
+    the baseline accepts."""
+
+    requirement = declared("pyproject.toml", f"[tool.poetry.dependencies.foo]\nversion = '{constraint}'\n")
+
+    path = ("tool", "poetry", "dependencies", "foo")
+    assert requirement.span == file_location(SourceId("pyproject.toml"), path, f"foo{constraint}")
+
+
+def test_any_version_without_a_line_is_told_apart_as_0_25_0_tells_it() -> None:
+    requirement = declared("pyproject.toml", "[tool.poetry.dependencies.foo]\nversion = '*'\n")
+
+    assert requirement.span == file_location(SourceId("pyproject.toml"), ("tool", "poetry", "dependencies", "foo"), "foo")
 
 
 # --------------------------------------------------------------------------- PEP 508
