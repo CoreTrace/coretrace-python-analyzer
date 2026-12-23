@@ -219,6 +219,43 @@ def test_a_comment_is_not_continued() -> None:
     assert [(r.name, r.specifier, r.span.start_line) for r in graph.requirements] == [("bar", "==1.0", 3), ("baz", "==2.0", 5), ("foo", "==1.2.3", 2)]
 
 
+ARCHIVE = "https://example.org/foo/archive/0123.zip"
+
+
+@pytest.mark.parametrize(
+    ("line", "versions"),
+    [
+        (f"{ARCHIVE}#egg=foo==1.2.3+git", "1.2.3"),
+        (f"{ARCHIVE}#egg=foo==1.2.3+git&subdirectory=foo ; python_version < '3.9'" + HASHES, "1.2.3"),
+        (f"{ARCHIVE}#subdirectory=foo&egg=foo", VERSIONS),
+        ("git+https://example.org/foo.git@main#egg=foo", VERSIONS),
+        ("git+ssh://git@example.org/foo.git#egg=foo[extra]  # why", VERSIONS),
+        ("./vendor/foo#egg=foo", VERSIONS),
+        # These name their package first.
+        (f"foo @ {ARCHIVE}", VERSIONS),
+        (f"foo@{ARCHIVE}", VERSIONS),
+        (f"foo[extra]@{ARCHIVE}#egg=bar", VERSIONS),
+        ("foo==1.2.3#why/not", "1.2.3"),
+    ],
+)
+def test_a_url_or_a_path_names_the_package_after_egg(line: str, versions: str) -> None:
+    assert allowed(declared("requirements.txt", line + "\n"), VERSIONS) == versions
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        *(ARCHIVE, "git+https://example.org/foo.git", "git+ssh://git@example.org/foo.git@main", "file:///srv/foo", "file:foo"),
+        *("./foo", "../foo", "..", ".", "/srv/foo", "vendor/foo", "C:\\foo", "vendor\\foo", "dist/foo-1.2.3.tar.gz"),
+        *("foo-1.2.3.tar.gz", "foo-1.2.3.zip ; python_version > '3.8'"),
+    ],
+)
+def test_a_url_or_a_path_is_not_the_name_of_a_package(line: str) -> None:
+    graph = parse_dependencies(SourceManager().add_source("requirements.txt", f"bar\n{line}\n"))
+
+    assert (graph.names, graph.errors) == (("bar",), ())
+
+
 # --------------------------------------------------------------------------- versions
 
 
