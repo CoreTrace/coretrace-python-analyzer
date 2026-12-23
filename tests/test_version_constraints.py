@@ -291,6 +291,37 @@ def test_a_url_or_a_path_is_not_the_name_of_a_package(line: str) -> None:
     assert (graph.names, graph.errors) == (("bar",), ())
 
 
+WHEEL = "foo-1.2.3-py3-none-any.whl"
+
+
+@pytest.mark.parametrize(
+    ("line", "versions"),
+    [
+        (WHEEL, "1.2.3"),
+        (f"./dist/{WHEEL}[extra] ; python_version > '3.8'", "1.2.3"),
+        (f"file:///srv/{WHEEL}" + HASHES, "1.2.3"),
+        ("https://example.org/foo-1.2.3%2Bcu118-1-cp312-cp312-linux_x86_64.whl", "1.2.3"),
+        (f"foo @ https://example.org/{WHEEL}", "1.2.3"),
+        (f"https://example.org/{WHEEL}#egg=foo", VERSIONS),
+        ("-e git+https://example.org/foo.git@0123#egg=foo", VERSIONS),
+        ("--editable=./vendor/foo#egg=foo", VERSIONS),
+        ("--pre --index-url https://example.org/simple -e git+https://example.org/foo.git#egg=foo  # -e ./bar#egg=bar", VERSIONS),
+    ],
+)
+def test_a_wheel_and_an_editable_install_name_their_package_as_pip_does(line: str, versions: str) -> None:
+    requirement = declared("requirements.txt", line + "\n")
+
+    assert allowed(requirement, VERSIONS) == versions
+    assert (requirement.pinned is not None) is (versions == "1.2.3")
+
+
+@pytest.mark.parametrize("line", ["foo-1.2.3.whl", "foo-1.2.3-any.whl", "https://example.org/simple/", "-e ./vendor/foo", "-e .", "# -e ./vendor/foo#egg=foo", "--index-url https://example.org/-e#egg=foo"])
+def test_what_names_no_wheel_names_no_package(line: str) -> None:
+    graph = parse_dependencies(SourceManager().add_source("requirements.txt", f"bar\n{line}\n"))
+
+    assert (graph.names, graph.errors) == (("bar",), ())
+
+
 # --------------------------------------------------------------------------- versions
 
 
