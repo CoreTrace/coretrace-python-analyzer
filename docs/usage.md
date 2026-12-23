@@ -85,8 +85,12 @@ is noted where it is written and not followed. Hidden directories, `node_modules
 `__pycache__`, `build`, `dist` and any virtual environment, recognised by its
 `pyvenv.cfg` whatever its name, are skipped. Dependency files at the root
 (`requirements*.txt`, `pyproject.toml`, `poetry.lock`, `uv.lock`) are read into a
-dependency graph. Configuration files under the root (`.env`, YAML, TOML, JSON, INI,
-properties) are scanned for secrets.
+dependency graph. When a TOML one holds a value of another kind than its tool reads, such
+as a requirement that is a number, or a locked version that is none, a `syntax-error` names
+one such value. What the file declares well is still read, but narrows no requirement of
+another file: a version it pins is checked beside those the others allow.
+Configuration files under the root (`.env`, YAML, TOML, JSON, INI, properties) are scanned
+for secrets.
 
 Functions and methods are analysed, and so are the module body and the bodies of
 top-level classes, as the functions `<module>` and `Cls.<body>`: `application =
