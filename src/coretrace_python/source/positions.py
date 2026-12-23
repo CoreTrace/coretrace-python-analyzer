@@ -389,7 +389,7 @@ def _header_keys(written: str) -> tuple[str, ...] | None:
 
     try:
         table: object = tomllib.loads(f"[{written}]")
-    except tomllib.TOMLDecodeError:
+    except (ValueError, RecursionError):  # not one, or of more parts than Python reads
         return None
     keys: list[str] = []
     while isinstance(table, dict) and len(table) == 1:

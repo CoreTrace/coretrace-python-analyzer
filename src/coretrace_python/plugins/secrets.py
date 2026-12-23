@@ -351,6 +351,7 @@ DEFAULT_CREDENTIAL_NAMES: tuple[str, ...] = (
 CONFIG_SUFFIXES = frozenset({".env", ".yaml", ".yml", ".toml", ".json", ".ini", ".cfg", ".properties", ".conf"})
 _PAIR = re.compile(r"^\s*(?:-\s+)?([A-Za-z_][\w.-]*)\s*[:=]\s*(.*?)\s*$")
 _MAX_CONFIG_BYTES = 8_000_000
+_MAX_DEPTH = 200  # of a value in its file: more than any real one, less than Python's stack holds
 # In npm lock files, the keys of these maps are package or command names, and their
 # values version ranges or paths: ``"js-tokens": "^4.0.0"`` binds no value to the name
 # ``js-tokens``, nor ``"secretlint": "bin/secretlint.js"`` to ``secretlint``.
@@ -363,8 +364,8 @@ _NPM_NAME_MAPS = frozenset(
 def config_literals(root: Path) -> Iterator[Literal]:
     """Every string value of the configuration files under ``root`` with the key it is
     bound to: ``.env``, YAML, TOML, JSON, INI and properties files, decoded by their
-    byte order mark. Python files are left to ``literals``. A file that is not in its
-    format, or nested deeper than Python reads, is left out."""
+    byte order mark. Python files are left to ``literals``. A TOML or JSON file that
+    Python does not parse is left out."""
 
     for path in discover_files(root):
         if not (path.suffix in CONFIG_SUFFIXES or path.name.startswith(".env")):
@@ -377,30 +378,27 @@ def config_literals(root: Path) -> Iterator[Literal]:
         except (OSError, UnicodeDecodeError):
             continue
         source = SourceId(str(path))
-        try:
-            if path.suffix == ".json":
-                maps = _NPM_NAME_MAPS if path.name in _NPM_LOCK_FILES else frozenset()
-                found = list(_structured(source, _load_json(text), JsonPositions(text), maps))
-            elif path.suffix == ".toml":
-                found = list(_structured(source, _load_toml(text), TomlPositions(text)))
-            else:
-                found = list(_pairs(source, text))
-        except RecursionError:
-            continue
-        yield from found
+        if path.suffix == ".json":
+            maps = _NPM_NAME_MAPS if path.name in _NPM_LOCK_FILES else frozenset()
+            yield from _structured(source, _load_json(text), JsonPositions(text), maps)
+        elif path.suffix == ".toml":
+            yield from _structured(source, _load_toml(text), TomlPositions(text))
+        else:
+            yield from _pairs(source, text)
 
 
 def _load_json(text: str) -> object:
     try:
         return json.loads(text)
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
 
 
 def _load_toml(text: str) -> object:
     try:
         return tomllib.loads(text)
-    except ValueError:  # not TOML, or an integer of more digits than Python converts
+    # A ``ValueError`` is text that is not TOML, or an integer of more digits than Python converts.
+    except (ValueError, RecursionError):
         return None
 
 
@@ -412,9 +410,12 @@ def _structured(
 ) -> Iterator[Literal]:
     """Every string value of ``data`` with its key, where ``positions`` places it from
     its structural path, except that a value directly under one of ``name_maps`` is
-    bound to no name: its key names a package or a command."""
+    bound to no name: its key names a package or a command. What is nested deeper than
+    ``_MAX_DEPTH`` is left out."""
 
     def walk(node: object, path: Pointer, key: str | None, named: bool = True) -> Iterator[Literal]:
+        if len(path) > _MAX_DEPTH:
+            return
         if isinstance(node, dict):
             for name, value in node.items():
                 yield from walk(value, (*path, str(name)), str(name), key not in name_maps)
