@@ -8,6 +8,7 @@ may require the vulnerable package, so the statement stays ``under_investigation
 
 from __future__ import annotations
 
+import errno
 import json
 from datetime import UTC, datetime
 from pathlib import Path
@@ -59,6 +60,15 @@ def test_a_dependency_file_that_could_not_be_read_may_require_the_package(tmp_pa
         "No code of the project reaches the entry points of CVE-2099-0401 (python.vulnlib.parse), but other "
         f"installed packages may require vulnlib, as not every dependency file could be read in full ({name}: {reason})."
     )
+
+
+def test_the_statement_names_a_file_the_system_cannot_read_from_the_project(tmp_path: Path) -> None:
+    (tmp_path / "requirements.txt").symlink_to("x" * 300)
+
+    found, notes = status(tmp_path, {})
+
+    assert found == "under_investigation"
+    assert notes.endswith(f"(requirements.txt: [Errno {errno.ENAMETOOLONG}] File name too long: 'requirements.txt').")
 
 
 @pytest.mark.parametrize(
