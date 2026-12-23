@@ -59,3 +59,28 @@ def poetry(constraint: str) -> Requirement:
 )
 def test_a_constraint_of_one_version_or_of_an_operator_is_read_as_poetry_reads_it(constraint: str, versions: str) -> None:
     assert allowed(poetry(constraint), VERSIONS) == versions
+
+
+@pytest.mark.parametrize(
+    ("constraint", "versions"),
+    [
+        ("~1", "1.0 1.1.9 1.2 1.2.2 1.2.3 1.2.4 1.2.9 1.3 1.9"),
+        ("~1.2", "1.2 1.2.2 1.2.3 1.2.4 1.2.9"),
+        ("~1.2.3", "1.2.3 1.2.4 1.2.9"),
+        ("~ 1.2.3", "1.2.3 1.2.4 1.2.9"),
+        ("~1.2.3.1", "1.2.4 1.2.9"),
+        # An operator of its own, which leaves the last number free.
+        ("~=1.2", "1.2 1.2.2 1.2.3 1.2.4 1.2.9 1.3 1.9"),
+    ],
+)
+def test_a_tilde_allows_the_later_versions_of_the_same_minor_release(constraint: str, versions: str) -> None:
+    assert allowed(poetry(f"'{constraint}'"), VERSIONS) == versions
+
+
+def test_a_vulnerable_range_a_tilde_excludes_is_not_allowed() -> None:
+    requirement = poetry("'~1.2.3'")
+
+    assert not requirement.may_match(">=1.3,<1.4")
+    assert not requirement.may_match("<1.2.3")
+    assert requirement.may_match("<1.2.5")
+    assert requirement.may_match(">=1.2,<2.0")
