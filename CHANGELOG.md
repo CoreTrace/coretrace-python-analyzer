@@ -159,6 +159,8 @@
   empty, for a module.
 - The note of a dependency file whose path holds a colon is placed on that file.
 - A path given to the command that the system cannot follow is an error, with exit status 2.
+- The search for the package a module is in ends at the root of the file system: with an
+  `__init__.py` there, as in a container whose project is at `/`, the check never ended.
 
 ## 0.25.0 (2026-11-01)
 
