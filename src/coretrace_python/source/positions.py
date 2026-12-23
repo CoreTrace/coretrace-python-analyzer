@@ -291,7 +291,7 @@ def _value(written: str) -> object:
 
     try:
         return tomllib.loads(f"v = {written}")["v"]
-    except tomllib.TOMLDecodeError:
+    except (ValueError, RecursionError):  # not one, or nested deeper than is left of the stack
         return None
 
 

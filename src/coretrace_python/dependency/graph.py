@@ -471,13 +471,20 @@ def _pyproject_requirements(data: Mapping[str, Any], source: SourceFile, refused
 
 
 def _poetry_specifier(spec: object, where: str, refused: list[str]) -> str:
-    """The versions Poetry's ``spec`` allows: a string, or the ``version`` of a table, any
-    when it has none. An array holds one for each of several environments: any version."""
+    """The versions Poetry's ``spec`` allows. An array holds a constraint for each of several
+    environments: any version."""
 
     if isinstance(spec, list):
         for index, each in enumerate(spec):
-            _poetry_specifier(each, f"{where}[{index}]", refused)
+            _constraint(each, f"{where}[{index}]", refused)
         return ""
+    return _constraint(spec, where, refused)
+
+
+def _constraint(spec: object, where: str, refused: list[str]) -> str:
+    """The versions one constraint allows: a string, or the ``version`` of a table, any when
+    it has none."""
+
     if isinstance(spec, dict):
         spec, where = spec.get("version", ""), f"{where}.version"
     specifier = _of(str, spec, where, refused)
