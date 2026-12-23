@@ -4,8 +4,8 @@ Requirements declared in ``requirements.txt``, ``pyproject.toml`` (PEP 621 and P
 and pinned in ``poetry.lock`` or ``uv.lock`` become a ``DependencyGraph``; a lock file
 also tells which other packages require each package. Versions are
 compared with a small PEP 440 subset (``==``, ``!=``, ``<``, ``<=``, ``>``, ``>=``,
-``~=`` and Poetry's ``^``), enough to decide whether a requirement may allow a version an
-advisory marks as vulnerable. Nothing is downloaded.
+``~=`` and Poetry's ``^`` and ``~``), enough to decide whether a requirement may allow a
+version an advisory marks as vulnerable. Nothing is downloaded.
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ from coretrace_python.source import Location, SourceFile, SourceId, SourceSpan, 
 from coretrace_python.source.positions import Pointer, TomlPositions, file_location
 
 _REQUIREMENT = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(\[[^\]]*\])?\s*(.*)$", re.DOTALL)
-_CLAUSE = re.compile(r"^(===|==|!=|<=|>=|~=|<|>|\^)\s*([0-9][0-9A-Za-z.*+!-]*)$")
+_CLAUSE = re.compile(r"^(===|==|!=|<=|>=|~=|<|>|\^|~)\s*([0-9][0-9A-Za-z.*+!-]*)$")
 _NAME = re.compile(r"[a-z\d]([a-z\d._-]*[a-z\d])?", re.ASCII | re.IGNORECASE)
 # A version as PEP 440 defines it (appendix B): Poetry and uv read no other in a lock file.
 _PEP_440 = re.compile(
@@ -122,8 +122,9 @@ def _range(clause: _Clause, length: int) -> _Range:
     if operator == ">=":
         return start, _LAST
     # The versions up to the next one of a series: ``~=1.4.2`` stops at 1.5, as ``==1.4.*``.
-    if operator == "~=":
-        fixed = parts[:-1] or parts
+    if operator in ("~=", "~"):
+        # ``~=`` leaves the last number free, Poetry's ``~`` every one after the second.
+        fixed = (parts[:-1] or parts) if operator == "~=" else parts[:2]
     elif operator == "^":
         fixed = parts[: next((index for index, part in enumerate(parts, 1) if part), len(parts))]
     elif star and operator != "!=":
