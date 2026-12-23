@@ -148,6 +148,11 @@
   `syntax-error`, and a configuration file is left out of the search for secrets. Most of
   them stopped the check of the whole project. A version of that many digits is compared as
   any other.
+- A link that cannot be followed, to itself or into a directory the user may not enter, no
+  longer stops the check, nor passes in silence: a module, a dependency, policy or advisory
+  file that is one is reported as unreadable, and a configuration file or a template is left
+  out. The modules beside an `__init__.py` that is one keep the name of their package, so
+  calls into them are followed. A link that leads nowhere is no file, as before.
 
 ## 0.25.0 (2026-11-01)
 
