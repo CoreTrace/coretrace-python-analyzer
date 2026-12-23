@@ -15,7 +15,7 @@ import re
 import tomllib
 from bisect import bisect_left
 from collections.abc import Iterable, Iterator, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from functools import partial
 from operator import itemgetter
 from pathlib import PurePath, PurePosixPath
@@ -49,22 +49,26 @@ def normalize(name: str) -> str:
 
 @dataclass(frozen=True, order=True)
 class Version:
+    # Compared first: any version of an epoch comes after those of the one before.
+    epoch: int = field(default=0, kw_only=True)
     parts: tuple[int, ...]
 
     @classmethod
     def parse(cls, text: str) -> Version:
         parts: list[int] = []
-        for piece in text.strip().lstrip("vV").split("."):
+        epoch, _, release = text.strip().lstrip("vV").rpartition("!")
+        number = _NUMBER.match(epoch)
+        for piece in release.split("."):
             digits = _NUMBER.match(piece)
             if digits is None:
                 break
             parts.append(int(digits.group(1)))
             if digits.end() != len(piece):
                 break
-        return cls(tuple(parts) or (0,))
+        return cls(tuple(parts) or (0,), epoch=int(number.group(1)) if number else 0)
 
     def __str__(self) -> str:
-        return ".".join(map(str, self.parts))
+        return f"{self.epoch}!" * bool(self.epoch) + ".".join(map(str, self.parts))
 
     def satisfies(self, specifier: str) -> bool:
         """Whether this version is in ``specifier``: comma-separated clauses all hold, and
@@ -74,8 +78,9 @@ class Version:
         return _meet(*_ranges_of(f"=={self}", specifier))
 
 
-# A place in the order of the versions: right before the one these numbers give, without the
-# zeros that end them, or right after it. A range goes from one place to another.
+# A place in the order of the versions: right before the one these numbers give, its epoch
+# first and without the zeros that end it, or right after it. A range goes from one place to
+# another.
 _Place = tuple[tuple[float, ...], bool]
 _Range = tuple[_Place, _Place]
 _FIRST: _Place = ((), False)
@@ -84,20 +89,22 @@ _LAST: _Place = ((math.inf,), False)
 _Clause = tuple[str, Version, bool]
 
 
-def _after(parts: tuple[int, ...]) -> _Place:
-    end = len(parts)
-    while end and parts[end - 1] == 0:
+def _after(version: Version) -> _Place:
+    numbers = (version.epoch, *version.parts)
+    end = len(numbers)
+    while end and numbers[end - 1] == 0:
         end -= 1
-    return parts[:end], True
+    return numbers[:end], True
 
 
-def _before(parts: tuple[int, ...], length: int) -> _Place:
+def _before(version: Version, length: int) -> _Place:
     """A release has ``length`` numbers: nothing comes between 1.4.2 and 1.4.3, so that the
     place before the one is the place after the other."""
 
-    if len(parts) == length and parts[-1] > 0:
-        return _after((*parts[:-1], parts[-1] - 1))
-    return _after(parts)[0], False
+    *fixed, last = version.parts
+    if len(version.parts) == length and last > 0:
+        return _after(replace(version, parts=(*fixed, last - 1)))
+    return _after(version)[0], False
 
 
 def _clauses(specifier: str) -> list[list[_Clause]]:
@@ -113,7 +120,7 @@ def _range(clause: _Clause, length: int) -> _Range:
 
     operator, version, star = clause
     parts = version.parts
-    start, stop = _before(parts, length), _after(parts)
+    start, stop = _before(version, length), _after(version)
     if operator == "<":
         return _FIRST, start
     if operator == "<=":
@@ -132,7 +139,7 @@ def _range(clause: _Clause, length: int) -> _Range:
         fixed = parts
     else:
         return start, stop
-    return start, _before((*fixed[:-1], fixed[-1] + 1), length)
+    return start, _before(replace(version, parts=(*fixed[:-1], fixed[-1] + 1)), length)
 
 
 def _ranges(alternatives: list[list[_Clause]], length: int) -> list[_Range]:
