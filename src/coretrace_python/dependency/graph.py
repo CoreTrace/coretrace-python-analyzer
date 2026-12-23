@@ -128,7 +128,7 @@ def _range(clause: _Clause, length: int) -> _Range:
         fixed = (parts[:-1] or parts) if operator == "~=" else parts[:2]
     elif operator == "^":
         fixed = parts[: next((index for index, part in enumerate(parts, 1) if part), len(parts))]
-    elif star and operator != "!=":
+    elif star:
         fixed = parts
     else:
         return start, stop
