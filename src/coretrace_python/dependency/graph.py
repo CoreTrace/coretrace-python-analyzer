@@ -30,6 +30,9 @@ from coretrace_python.source.positions import Pointer, TomlPositions, file_locat
 
 # A name, its extras and its versions, in parentheses or not.
 _REQUIREMENT = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(\[[^\]]*\])?\s*\(?(.*?)\)?$", re.DOTALL)
+# What a line of a requirements file installs without naming a package first: a URL, or the
+# path of a directory or of an archive.
+_LOCATION = re.compile(r"\s*([A-Za-z][A-Za-z0-9+.-]*:|[^\s@#=<>!~;,(]*[/\\]|[^\s@]+\.(whl|zip|tar\.\w+|tgz)(\s|$))")
 _CLAUSE = re.compile(r"^(===|==|!=|<=|>=|~=|<|>|\^|~)\s*([vV]?[0-9][0-9A-Za-z.*+!-]*)$")
 _NAME = re.compile(r"[a-z\d]([a-z\d._-]*[a-z\d])?", re.ASCII | re.IGNORECASE)
 # A version as PEP 440 defines it (appendix B): Poetry and uv read no other in a lock file.
@@ -444,10 +447,19 @@ def _parse_requirements_txt(source: SourceFile) -> DependencyGraph:
     for number, line in _joined_lines(source.text):
         # The options of a requirement, such as its hashes, follow it.
         text = f" {line}".split(" -", 1)[0]
+        if _LOCATION.match(text) is not None:
+            text = _named_by(text)
         requirement = Requirement.parse(text, source.source_id, number)
         if requirement is not None:
             found[requirement.name] = requirement
     return DependencyGraph(found)
+
+
+def _named_by(location: str) -> str:
+    """The requirement a URL or a path gives after ``#egg=``; nothing when it gives none."""
+
+    parameters = location.partition("#")[2].split("&")
+    return next((each.removeprefix("egg=") for each in parameters if each.startswith("egg=")), "")
 
 
 def _joined_lines(text: str) -> Iterator[tuple[int, str]]:
