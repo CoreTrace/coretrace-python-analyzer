@@ -87,8 +87,10 @@ is noted where it is written and not followed. Hidden directories, `node_modules
 (`requirements*.txt`, `pyproject.toml`, `poetry.lock`, `uv.lock`) are read into a
 dependency graph. When a TOML one holds a value of another kind than its tool reads, such
 as a requirement that is a number, or a locked version that is none, a `syntax-error` names
-one such value. What the file declares well is still read, but narrows no requirement of
-another file: a version it pins is checked beside those the others allow.
+one such value. So it does for a requirement that pip and uv refuse, `foo^1.0` under
+`[project]`, and for a constraint that Poetry refuses, `latest` or one in parentheses: the
+package may then be at any version. What the file declares well is still read, but narrows
+no requirement of another file: a version it pins is checked beside those the others allow.
 Configuration files under the root (`.env`, YAML, TOML, JSON, INI, properties) are scanned
 for secrets, except one that is neither UTF-8 nor UTF-16 with its byte order mark, one
 above 8 MB, and a TOML or JSON file that Python does not parse. What Python parses is
