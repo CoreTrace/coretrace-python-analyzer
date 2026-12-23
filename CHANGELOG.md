@@ -153,6 +153,12 @@
   file that is one is reported as unreadable, and a configuration file or a template is left
   out. The modules beside an `__init__.py` that is one keep the name of their package, so
   calls into them are followed. A link that leads nowhere is no file, as before.
+- A file given with `--policy` that is not there is reported as a `syntax-error`: the check
+  applied no rule and did not say so. A `--policy` or an `--advisories` that names a file
+  the check also reads no longer stops it, for a dependency file, nor has it analysed as
+  empty, for a module.
+- The note of a dependency file whose path holds a colon is placed on that file.
+- A path given to the command that the system cannot follow is an error, with exit status 2.
 
 ## 0.25.0 (2026-11-01)
 
