@@ -593,6 +593,14 @@ affected APIs that feed reachability and correlation:
 }
 ```
 
+The versions a requirement allows are read as the tool that installs it reads them: the
+specifiers of PEP 440 and, for Poetry, also a version alone, which is that version, `^`,
+`~`, clauses separated by spaces, alternatives separated by `|` or `||`, and an array,
+which allows what each of its constraints does. A pre-release, a post-release or a local
+version counts as the release it belongs to. A line of a requirements file that installs
+from a URL or a path is the package its `#egg=` names, at the version given there or at
+any.
+
 `affected_symbols` are the functions the fix changed; `entry_points` the public APIs
 through which a project reaches them, each with the justification that ties it to the
 fix — the commit, or the call path — and the `conditions` under which it is affected. A
