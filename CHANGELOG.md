@@ -185,6 +185,9 @@
 - So is a line that `-e` begins, which was passed over, and a wheel is the package its name
   gives, at its version. `foo==${VERSION}` allows any version of `foo`, and no longer counts
   as pinned: it was read as the version 0, which many advisories do not name.
+- The bill of materials gives the versions of a requirement and nothing else of it: the URL of
+  `foo @ https://user:password@host/foo.zip` was there with its password, and so was any line
+  of a file that a `requirements*.txt` is a link to. The alerts leave the password out.
 - With `require_pinned = true`, a URL that does not name its package is reported as an
   `unpinned-dependency` after `-e` too. The message no longer quotes the URL, which may hold
   a password.
