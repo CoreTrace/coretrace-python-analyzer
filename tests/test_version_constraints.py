@@ -84,3 +84,38 @@ def test_a_vulnerable_range_a_tilde_excludes_is_not_allowed() -> None:
     assert not requirement.may_match("<1.2.3")
     assert requirement.may_match("<1.2.5")
     assert requirement.may_match(">=1.2,<2.0")
+
+
+@pytest.mark.parametrize(
+    ("constraint", "versions"),
+    [
+        # A space separates clauses as a comma does.
+        (">=1.2 <2.0", "1.2 1.2.2 1.2.3 1.2.4 1.2.9 1.3 1.9"),
+        (">= 1.2  < 2.0", "1.2 1.2.2 1.2.3 1.2.4 1.2.9 1.3 1.9"),
+        ("^1.2 !=1.3", "1.2 1.2.2 1.2.3 1.2.4 1.2.9 1.9"),
+        (">= 1.2 , < 2.0,", "1.2 1.2.2 1.2.3 1.2.4 1.2.9 1.3 1.9"),
+        # One bar or two separate alternatives.
+        ("1.2 || 3.0", "1.2 3.0"),
+        ("1.2|3.0", "1.2 3.0"),
+        ("==1.2 || ==3.0", "1.2 3.0"),
+        ("^1.2 | ^3.0", "1.2 1.2.2 1.2.3 1.2.4 1.2.9 1.3 1.9 3.0 3.5"),
+        (">=1.0 <1.2 || >=3.5", "1.0 1.1.9 3.5 4.0"),
+        # An older Poetry takes an x for a star.
+        ("1.2.x || 3.X", "1.2 1.2.2 1.2.3 1.2.4 1.2.9 3.0 3.5"),
+        # A star beside a clause adds nothing to it, and as an alternative allows any version.
+        ("*,<1.2", "0.9 1.0 1.1.9"),
+        ("* || 1.2", VERSIONS),
+        ("1.2 || x", VERSIONS),
+        # Poetry refuses this one, which says nothing of the version installed.
+        ("1.0 - 2.0", VERSIONS),
+    ],
+)
+def test_clauses_and_alternatives_are_separated_as_poetry_separates_them(constraint: str, versions: str) -> None:
+    assert allowed(poetry(f"'{constraint}'"), VERSIONS) == versions
+
+
+@pytest.mark.parametrize(
+    ("constraint", "pinned"), [("1.2.3", True), ("==1.2.3", True), ("1.2.*", False), ("1.2 || 3.0", False), ("==1.2 || ==3.0", False)]
+)
+def test_only_a_constraint_that_allows_one_version_pins_it(constraint: str, pinned: bool) -> None:
+    assert (poetry(f"'{constraint}'").pinned is not None) is pinned
