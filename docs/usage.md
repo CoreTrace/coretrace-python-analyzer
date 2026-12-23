@@ -103,7 +103,9 @@ A function using syntax outside the supported subset is reported as an
 itself cannot parse is reported as a `syntax-error`, and so is a file whose syntax is
 nested more than 200 levels deep (a chain of hundreds of `+` or chained calls, which only
 generated code writes), which the analyzer does not follow; the other files are still
-analysed. The coverage line and the JSON
+analysed. A module or a dependency file that is a link the system cannot follow, to itself
+or into a directory the user may not enter, is reported in the same way; one that leads
+nowhere is no file. The coverage line and the JSON
 report's per-file detail tell "no findings" from "nothing analysed".
 
 Taint follows values between functions and across files through function summaries,
