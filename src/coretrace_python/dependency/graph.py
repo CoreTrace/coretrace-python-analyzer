@@ -509,7 +509,11 @@ def _pyproject_requirements(data: Mapping[str, Any], source: SourceFile, refused
     positions = TomlPositions(source.text)
     found: list[Requirement] = []
 
-    def declare(text: str, path: Pointer, where: str, value: object, optional: bool) -> None:
+    def declare(
+        text: str, path: Pointer, where: str, value: object, optional: bool, written: str | None = None
+    ) -> None:
+        """``written`` is what the file holds of ``text``, when it is not the same."""
+
         requirement = Requirement.parse(text, source.source_id, 1, optional)
         if requirement is None:
             refused.append(f"{where} names no package")
@@ -518,7 +522,7 @@ def _pyproject_requirements(data: Mapping[str, Any], source: SourceFile, refused
         location: Location = (
             SourceSpan(source.source_id, *place)
             if place is not None
-            else file_location(source.source_id, path, f"{path[-1]}{value}" if isinstance(value, list) else text)
+            else file_location(source.source_id, path, text if written is None else written)
         )
         found.append(replace(requirement, span=location))
 
@@ -540,7 +544,9 @@ def _pyproject_requirements(data: Mapping[str, Any], source: SourceFile, refused
                 continue
             where = f"tool.poetry.{section}.{name}"
             specifier = _poetry_specifier(spec, where, refused)
-            declare(f"{name}{specifier}", ("tool", "poetry", section, name), where, spec, optional)
+            versions = spec.get("version", "") if isinstance(spec, dict) else spec
+            written = name if versions == "*" else f"{name}{versions}"
+            declare(f"{name}{specifier}", ("tool", "poetry", section, name), where, spec, optional, written)
     return found
 
 
