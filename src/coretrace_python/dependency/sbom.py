@@ -15,14 +15,14 @@ def purl(requirement: Requirement) -> str:
     base = f"pkg:pypi/{requirement.name}"
     if requirement.pinned is None:
         return base
-    return f"{base}@{'.'.join(str(part) for part in requirement.pinned.parts)}"
+    return f"{base}@{requirement.pinned}"
 
 
 def _component(requirement: Requirement) -> dict[str, object]:
     reference = purl(requirement)
     component: dict[str, object] = {"type": "library", "bom-ref": reference, "name": requirement.name}
     if requirement.pinned is not None:
-        component["version"] = ".".join(str(part) for part in requirement.pinned.parts)
+        component["version"] = str(requirement.pinned)
     component["purl"] = reference
     properties: list[dict[str, str]] = []
     if requirement.specifier:

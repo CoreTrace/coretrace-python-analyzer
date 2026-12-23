@@ -51,6 +51,9 @@ class Version:
                 break
         return cls(tuple(parts) or (0,))
 
+    def __str__(self) -> str:
+        return ".".join(map(str, self.parts))
+
     def padded(self, length: int) -> tuple[int, ...]:
         return self.parts + (0,) * (length - len(self.parts))
 
@@ -150,6 +153,16 @@ class Requirement:
             return self.pinned.satisfies(vulnerable)
         candidates = [Version((0,)), *_lower_bounds(self.specifier), *_lower_bounds(vulnerable)]
         return any(v.satisfies(self.specifier) and v.satisfies(vulnerable) for v in candidates)
+
+    def beside(self, refused: Requirement) -> Requirement:
+        """This requirement, or the version ``refused`` pins in a file its tools refuse:
+        nothing tells which one is installed."""
+
+        allowed = self.specifier if self.pinned is None else f"=={self.pinned}"
+        if refused.pinned is None or refused.pinned.satisfies(allowed):
+            return self
+        span = self.span if self.specifier else refused.span
+        return replace(self, specifier=f"{allowed} || =={refused.pinned}", span=span, pinned=None, locked=None)
 
 
 @dataclass(frozen=True)
@@ -317,8 +330,8 @@ class DependencyGraph:
 
     def merge(self, other: DependencyGraph) -> DependencyGraph:
         """The requirements of both, those of ``other``, one file's graph, narrowing these. A
-        file with an error only adds packages: its tools refuse it, so what it pins is not
-        known to be installed."""
+        file with an error narrows none: its tools refuse it, so what it pins is not known to
+        be installed, nor known not to be."""
 
         merged = dict(self._requirements)
         for name, requirement in other._requirements.items():
@@ -327,6 +340,7 @@ class DependencyGraph:
                 merged[name] = requirement
                 continue
             if other.errors:
+                merged[name] = current.beside(requirement)
                 continue
             declared = current if current.specifier else requirement
             merged[name] = Requirement(
