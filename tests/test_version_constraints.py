@@ -119,3 +119,20 @@ def test_clauses_and_alternatives_are_separated_as_poetry_separates_them(constra
 )
 def test_only_a_constraint_that_allows_one_version_pins_it(constraint: str, pinned: bool) -> None:
     assert (poetry(f"'{constraint}'").pinned is not None) is pinned
+
+
+@pytest.mark.parametrize(
+    ("constraints", "versions"),
+    [
+        ("[{ version = '1.2.3', python = '<3.8' }, { version = '^3.0', python = '>=3.8' }]", "1.2.3 3.0 3.5"),
+        ("['1.2.3', '>=2,<3']", "1.2.3 2.0"),
+        ("[{ version = '1.2 || 3.0', python = '<3.8' }, { version = '~2.0', python = '>=3.8' }]", "1.2 2.0 3.0"),
+        # Without a version, or with one that is no constraint, one of them allows any.
+        ("[{ version = '1.2.3', python = '<3.8' }, { git = 'https://example.org/foo.git', python = '>=3.8' }]", VERSIONS),
+        ("[{ version = '1.2.3', python = '<3.8' }, { version = '*', python = '>=3.8' }]", VERSIONS),
+        ("[{ version = '1.2.3', python = '<3.8' }, { version = '1.0 - 2.0', python = '>=3.8' }]", VERSIONS),
+        ("[]", VERSIONS),
+    ],
+)
+def test_an_array_allows_what_each_of_its_constraints_allows(constraints: str, versions: str) -> None:
+    assert allowed(poetry(constraints), VERSIONS) == versions
