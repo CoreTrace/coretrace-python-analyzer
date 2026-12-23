@@ -17,7 +17,8 @@ import pytest
 
 from coretrace_python import engine
 from coretrace_python.dependency import DependencyGraph, parse_dependencies, render_sbom
-from coretrace_python.source import SourceManager
+from coretrace_python.source import SourceId, SourceManager
+from coretrace_python.source.positions import file_location
 
 PROJECT = "[project]\nname = 'app'\nversion = '1'\n"
 EXTRA = "\n[project.optional-dependencies]\nextra = ['good']\n"
@@ -232,6 +233,16 @@ def test_a_requirement_may_take_several_lines(text: str, specifier: str) -> None
     graph = read("pyproject.toml", text)
 
     assert (graph.errors, [(r.name, r.specifier) for r in graph.requirements]) == ((), [("good", specifier)])
+
+
+# The digest 0.25.0 gives it, which a baseline may hold.
+def test_an_array_of_constraints_without_a_line_is_told_apart_by_what_it_holds() -> None:
+    constraints = [{"version": "<=1.9", "python": "<3.10"}, {"version": "^1.5", "python": ">=3.10"}]
+    lines = "".join(f"    {{version = '{c['version']}', python = '{c['python']}'}},\n" for c in constraints)
+
+    (requirement,) = read("pyproject.toml", f"{POETRY}\n[tool.poetry.dependencies]\ngood = [\n{lines}]\n").requirements
+
+    assert requirement.span == file_location(SourceId("pyproject.toml"), ("tool", "poetry", "dependencies", "good"), f"good{constraints}")
 
 
 @pytest.mark.parametrize("text", ["", "[tool.other]\nx = 1\n", "[project]\nname = 'app'\n", "[tool.poetry]\n", "[build-system]\nrequires = []\n"])
