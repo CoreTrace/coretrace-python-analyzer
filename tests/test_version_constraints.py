@@ -1,0 +1,61 @@
+"""The versions each declaration of a dependency allows, as the tool that reads it says.
+
+A package read under another name, or allowed fewer versions than its tool allows it, hides
+a vulnerable one; one allowed more is reported for versions that are never installed.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from coretrace_python.dependency import Requirement, parse_dependencies
+from coretrace_python.source import SourceManager
+
+
+def declared(name: str, text: str) -> Requirement:
+    """The only package ``text`` declares, which must be ``foo``."""
+
+    graph = parse_dependencies(SourceManager().add_source(name, text))
+    assert (graph.names, graph.errors) == (("foo",), ())
+    return graph.requirements[0]
+
+
+def allowed(requirement: Requirement, versions: str) -> str:
+    """Those of ``versions`` the requirement allows."""
+
+    return " ".join(version for version in versions.split() if requirement.may_match(f"=={version}"))
+
+
+# --------------------------------------------------------------------------- Poetry
+
+VERSIONS = "0.9 1.0 1.1.9 1.2 1.2.2 1.2.3 1.2.4 1.2.9 1.3 1.9 2.0 3.0 3.5 4.0"
+
+
+def poetry(constraint: str) -> Requirement:
+    return declared("pyproject.toml", f"[tool.poetry.dependencies]\nfoo = {constraint}\n")
+
+
+@pytest.mark.parametrize(
+    ("constraint", "versions"),
+    [
+        ("'1.2.3'", "1.2.3"),
+        ("' 1.2.3 '", "1.2.3"),
+        ("'=1.2.3'", "1.2.3"),
+        ("'= 1.2.3'", "1.2.3"),
+        ("'1.2.*'", "1.2 1.2.2 1.2.3 1.2.4 1.2.9"),
+        ("'=1.2.*'", "1.2 1.2.2 1.2.3 1.2.4 1.2.9"),
+        ("{ version = '1.2.3', optional = true }", "1.2.3"),
+        # What was read as Poetry reads it.
+        ("'==1.2.3'", "1.2.3"),
+        ("'== 1.2.3'", "1.2.3"),
+        ("'!=1.2.3'", "0.9 1.0 1.1.9 1.2 1.2.2 1.2.4 1.2.9 1.3 1.9 2.0 3.0 3.5 4.0"),
+        ("'^1.2.3'", "1.2.3 1.2.4 1.2.9 1.3 1.9"),
+        ("'~=1.2.3'", "1.2.3 1.2.4 1.2.9"),
+        ("'>=1.2.3'", "1.2.3 1.2.4 1.2.9 1.3 1.9 2.0 3.0 3.5 4.0"),
+        ("'>=1.2.3,<1.3'", "1.2.3 1.2.4 1.2.9"),
+        ("'*'", VERSIONS),
+        ("{ git = 'https://example.org/foo.git' }", VERSIONS),
+    ],
+)
+def test_a_constraint_of_one_version_or_of_an_operator_is_read_as_poetry_reads_it(constraint: str, versions: str) -> None:
+    assert allowed(poetry(constraint), VERSIONS) == versions
