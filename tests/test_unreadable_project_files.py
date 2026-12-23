@@ -8,8 +8,9 @@ Python converts. The check leaves such a file out and goes on.
 from __future__ import annotations
 
 import json
+import os
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
@@ -17,7 +18,11 @@ import pytest
 from coretrace_python import engine
 from coretrace_python.cli import EXIT_ERROR, main
 from coretrace_python.findings import Finding
+from coretrace_python.source.manager import module_name_for
 
+needs_permissions = pytest.mark.skipif(
+    os.name != "posix" or os.geteuid() == 0, reason="needs a directory the user may not enter"
+)
 APPLICATION = "import subprocess\n\n\ndef run():\n    subprocess.run(input(), shell=True)\n"
 TOKEN = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
 DIGITS = "9" * 5000  # more than Python converts to an integer
@@ -150,16 +155,22 @@ def test_the_note_of_a_dependency_file_is_placed_on_it_whatever_its_path(
 # --------------------------------------------------------------------------- links
 
 
-@pytest.fixture(params=["x" * 300, None], ids=["too long a name", "itself"])
-def link(request: pytest.FixtureRequest) -> Callable[[Path], None]:
-    """Makes a link the system cannot follow, as one into a directory the user may not
-    enter: it leads to a name longer than any file may have, or to itself."""
+@pytest.fixture(
+    params=["too long a name", "itself", pytest.param("a directory the user may not enter", marks=needs_permissions)]
+)
+def link(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory) -> Iterator[Callable[[Path], None]]:
+    """Makes a link the system cannot follow, to what the parameter says."""
+
+    closed = tmp_path_factory.mktemp("closed")
 
     def make(path: Path) -> None:
         path.parent.mkdir(exist_ok=True)
-        path.symlink_to(request.param or path.name)
+        targets = {"too long a name": "x" * 300, "itself": path.name}
+        path.symlink_to(targets.get(request.param, closed / path.name))
 
-    return make
+    closed.chmod(0)
+    yield make
+    closed.chmod(0o700)
 
 
 Link = Callable[[Path], None]
@@ -213,6 +224,25 @@ def test_the_modules_beside_such_a_link_are_analysed(tmp_path: Path, name: str, 
     analysis = engine.analyze_project(tmp_path, [engine.BUNDLED_PLUGINS])
 
     assert ("command-injection", "app.py") in [(f.rule_id, Path(str(f.span.source_id)).name) for f in analysis.findings]
+
+
+def test_the_modules_of_a_project_below_such_a_link_are_analysed(tmp_path: Path, link: Link) -> None:
+    link(tmp_path / "outer" / "__init__.py")
+    root = tmp_path / "outer" / "package"
+    root.mkdir()
+    (root / "__init__.py").touch()
+    (root / "app.py").write_text(APPLICATION, encoding="utf-8")
+
+    analysis = engine.analyze_project(root, [engine.BUNDLED_PLUGINS])
+
+    assert [(f.rule_id, Path(str(f.span.source_id)).name) for f in analysis.findings] == [("command-injection", "app.py")]
+
+
+def test_a_module_is_named_after_a_package_whose_init_file_is_such_a_link(tmp_path: Path, link: Link) -> None:
+    link(tmp_path / "package" / "__init__.py")
+
+    assert module_name_for(tmp_path / "package" / "helper.py") == "package.helper"
+    assert module_name_for(tmp_path / "package" / "portion" / "helper.py", tmp_path) == "package.portion.helper"
 
 
 def test_a_call_into_a_package_whose_init_file_is_such_a_link_is_followed(tmp_path: Path, link: Link) -> None:
