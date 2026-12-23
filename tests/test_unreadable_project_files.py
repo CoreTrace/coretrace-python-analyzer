@@ -8,6 +8,7 @@ Python converts. The check leaves such a file out and goes on.
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -138,32 +139,50 @@ def test_the_note_of_a_dependency_file_is_placed_on_it_whatever_its_path(
 # --------------------------------------------------------------------------- links
 
 
-def link_nowhere(path: Path) -> None:
-    """A link the system cannot follow, as one into a directory the user may not enter:
-    it leads to a name longer than any file may have."""
+@pytest.fixture(params=["x" * 300, None], ids=["too long a name", "itself"])
+def link(request: pytest.FixtureRequest) -> Callable[[Path], None]:
+    """Makes a link the system cannot follow, as one into a directory the user may not
+    enter: it leads to a name longer than any file may have, or to itself."""
 
-    path.parent.mkdir(exist_ok=True)
-    path.symlink_to("x" * 300)
+    def make(path: Path) -> None:
+        path.parent.mkdir(exist_ok=True)
+        path.symlink_to(request.param or path.name)
+
+    return make
 
 
-@pytest.mark.parametrize("name", [".env", "config.json", "settings.toml", "templates/page.html"])
-def test_a_link_that_cannot_be_followed_does_not_stop_the_check(tmp_path: Path, name: str) -> None:
-    link_nowhere(tmp_path / name)
+Link = Callable[[Path], None]
+DEPENDENCIES = ["requirements.txt", "pyproject.toml", "uv.lock", "advisories.json", "coretrace-policy.toml"]
+CONFIGURATION = [".env", "config.json", "settings.toml", "templates/page.html"]
+
+
+@pytest.mark.parametrize("name", CONFIGURATION)
+def test_a_link_that_cannot_be_followed_does_not_stop_the_check(tmp_path: Path, name: str, link: Link) -> None:
+    link(tmp_path / name)
 
     assert check(tmp_path, {}) == []
 
 
-@pytest.mark.parametrize("name", ["requirements.txt", "pyproject.toml", "uv.lock", "advisories.json", "coretrace-policy.toml"])
-def test_a_file_of_the_project_that_is_such_a_link_is_reported(tmp_path: Path, name: str) -> None:
-    link_nowhere(tmp_path / name)
+@pytest.mark.parametrize("name", DEPENDENCIES)
+def test_a_file_of_the_project_that_is_such_a_link_is_reported(tmp_path: Path, name: str, link: Link) -> None:
+    link(tmp_path / name)
 
     (note,) = check(tmp_path, {})
 
     assert (note.rule_id, Path(str(note.span.source_id)).name) == ("syntax-error", name)
 
 
-def test_a_module_that_is_such_a_link_is_not_covered(tmp_path: Path) -> None:
-    link_nowhere(tmp_path / "linked.py")
+@pytest.mark.parametrize("target", ["missing", "a file/missing"])
+@pytest.mark.parametrize("name", [*CONFIGURATION, *DEPENDENCIES, "linked.py"])
+def test_a_link_that_leads_nowhere_is_no_file(tmp_path: Path, name: str, target: str) -> None:
+    (tmp_path / name).parent.mkdir(exist_ok=True)
+    (tmp_path / name).symlink_to(tmp_path / target)
+
+    assert check(tmp_path, {"a file": ""}) == []
+
+
+def test_a_module_that_is_such_a_link_is_not_covered(tmp_path: Path, link: Link) -> None:
+    link(tmp_path / "linked.py")
     (tmp_path / "app.py").write_text(APPLICATION, encoding="utf-8")
 
     analysis = engine.analyze_project(tmp_path, [engine.BUNDLED_PLUGINS])
@@ -176,8 +195,8 @@ def test_a_module_that_is_such_a_link_is_not_covered(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("name", ["pyvenv.cfg", "__init__.py"])
-def test_the_modules_beside_such_a_link_are_analysed(tmp_path: Path, name: str) -> None:
-    link_nowhere(tmp_path / "package" / name)
+def test_the_modules_beside_such_a_link_are_analysed(tmp_path: Path, name: str, link: Link) -> None:
+    link(tmp_path / "package" / name)
     (tmp_path / "package" / "app.py").write_text(APPLICATION, encoding="utf-8")
 
     analysis = engine.analyze_project(tmp_path, [engine.BUNDLED_PLUGINS])
@@ -220,6 +239,19 @@ def test_a_policy_given_that_is_not_there_is_reported(tmp_path: Path, name: str)
 
     (note,) = [f for f in analysis.findings if f.rule_id != "command-injection"]
     assert (note.rule_id, Path(str(note.span.source_id))) == ("syntax-error", tmp_path / name)
+
+
+@pytest.mark.parametrize("option", ["policy_file", "advisory_files"])
+def test_a_link_that_cannot_be_followed_given_as_a_policy_or_as_advisories_is_reported(
+    tmp_path: Path, option: str, link: Link
+) -> None:
+    (tmp_path / "app.py").write_text(APPLICATION, encoding="utf-8")
+    link(tmp_path / "given")
+
+    given = tmp_path / "given" if option == "policy_file" else [tmp_path / "given"]
+    analysis = engine.analyze_project(tmp_path, [engine.BUNDLED_PLUGINS], **{option: given})
+
+    assert [f.rule_id for f in analysis.findings] == ["syntax-error", "command-injection"]
 
 
 @pytest.mark.parametrize("option", ["policy_file", "advisory_files"])
