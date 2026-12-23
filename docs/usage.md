@@ -857,6 +857,9 @@ require_pinned = true
 ignore = ["CVE-2020-1747"]
 ```
 
+A policy that cannot be read, or one passed with `--policy` that is not there, is reported
+as a `syntax-error`, and none of its rules applies.
+
 `--sbom PATH` writes a CycloneDX 1.5 bill of materials: one component per requirement
 with its package URL, and the advisories affecting them as vulnerabilities. Its tools
 list the analyzer and the components of the check, each with its SHA-256 hash: a plugin
