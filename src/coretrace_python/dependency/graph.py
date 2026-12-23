@@ -236,15 +236,11 @@ class Requirement:
             return self.pinned.satisfies(vulnerable)
         return _meet(*_ranges_of(vulnerable, self.specifier))
 
-    def beside(self, refused: Requirement) -> Requirement:
-        """This requirement, or the version ``refused`` pins in a file its tools refuse:
-        nothing tells which one is installed."""
+    @property
+    def versions(self) -> str:
+        """The version pinned, or those the specifier allows, any when it is empty."""
 
-        allowed = self.specifier if self.pinned is None else f"=={self.pinned}"
-        if refused.pinned is None or refused.pinned.satisfies(allowed):
-            return self
-        span = self.span if self.specifier else refused.span
-        return replace(self, specifier=f"{allowed} || =={refused.pinned}", span=span, pinned=None, locked=None)
+        return self.specifier if self.pinned is None else f"=={self.pinned}"
 
 
 @dataclass(frozen=True)
@@ -382,16 +378,55 @@ class Advisory:
         )
 
 
+# What each of several files says of one package, and whether its tools refuse the file.
+Declared = tuple[tuple[Requirement, bool], ...]
+
+
+def _followed(declared: Declared) -> list[Requirement]:
+    """The requirements that decide which versions are installed: those that pin one, then
+    those that no version already decided suits, for nothing tells which file is followed.
+    What a refused file pins narrows none: it is not known to be installed."""
+
+    def rank(found: tuple[Requirement, bool]) -> int:
+        each, refused = found
+        width = 0 if each.pinned is not None else 1 if each.specifier else 2
+        return 5 - width if refused else width
+
+    kept: list[Requirement] = []
+    for each, _ in sorted(declared, key=rank):
+        if not any(not each.versions or other.may_match(each.versions) for other in kept):
+            kept.append(each)
+    return [each for each, _ in declared if each in kept]
+
+
+def _merged(declared: Declared) -> Requirement:
+    """The requirement the files make together, written where the first that counts gives
+    versions, else where the last one names the package."""
+
+    followed = _followed(declared)
+    valid = [each for each, refused in declared if not refused] or followed
+    sources = valid if len(followed) == 1 else followed
+    written = next((each for each in sources if each.specifier), sources[-1])
+    optional = all(each.optional for each in valid)
+    if len(followed) > 1:
+        versions = " || ".join(each.versions for each in followed)
+        return replace(written, specifier=versions, pinned=None, optional=optional, locked=None)
+    pinned = next((each.pinned for each in reversed(valid) if each.pinned is not None), None)
+    return replace(written, pinned=pinned, optional=optional)
+
+
 class DependencyGraph:
     def __init__(
         self,
         requirements: Mapping[str, Requirement] | None = None,
         errors: tuple[str, ...] = (),
         dependents: Mapping[str, frozenset[str]] | None = None,
+        declared: Mapping[str, Declared] | None = None,
     ) -> None:
         self._requirements = MappingProxyType(dict(sorted((requirements or {}).items())))
         self.errors = errors
         self._dependents = MappingProxyType(dict(dependents or {}))
+        self._declared = declared or {name: ((each, bool(errors)),) for name, each in self._requirements.items()}
 
     @property
     def names(self) -> tuple[str, ...]:
@@ -411,32 +446,16 @@ class DependencyGraph:
         return self._dependents.get(normalize(name))
 
     def merge(self, other: DependencyGraph) -> DependencyGraph:
-        """The requirements of both, those of ``other``, one file's graph, narrowing these. A
-        file with an error narrows none: its tools refuse it, so what it pins is not known to
-        be installed, nor known not to be."""
+        """The requirements of both, a version that one file pins narrowing those it suits."""
 
-        merged = dict(self._requirements)
-        for name, requirement in other._requirements.items():
-            current = merged.get(name)
-            if current is None:
-                merged[name] = requirement
-                continue
-            if other.errors:
-                merged[name] = current.beside(requirement)
-                continue
-            declared = current if current.specifier else requirement
-            merged[name] = Requirement(
-                name,
-                current.specifier or requirement.specifier,
-                declared.span,
-                requirement.pinned or current.pinned,
-                current.optional and requirement.optional,
-                declared.locked,
-            )
+        declared = dict(self._declared)
+        for name, files in other._declared.items():
+            declared[name] = declared.get(name, ()) + files
+        merged = {**self._requirements, **{name: _merged(declared[name]) for name in other._declared}}
         dependents = dict(self._dependents)
         for name, found in other._dependents.items():
             dependents[name] = dependents.get(name, frozenset()) | found
-        return DependencyGraph(merged, self.errors + other.errors, dependents)
+        return DependencyGraph(merged, self.errors + other.errors, dependents, declared)
 
 
 def parse_dependencies(source: SourceFile) -> DependencyGraph:
