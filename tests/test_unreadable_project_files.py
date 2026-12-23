@@ -205,6 +205,21 @@ def test_the_modules_beside_such_a_link_are_analysed(tmp_path: Path, name: str, 
     assert ("command-injection", "app.py") in [(f.rule_id, Path(str(f.span.source_id)).name) for f in analysis.findings]
 
 
+def test_a_call_into_a_package_whose_init_file_is_such_a_link_is_followed(tmp_path: Path, link: Link) -> None:
+    link(tmp_path / "package" / "__init__.py")
+    helper = "import subprocess\n\n\ndef execute(command):\n    subprocess.run(command, shell=True)\n"
+    (tmp_path / "package" / "helper.py").write_text(helper, encoding="utf-8")
+    caller = "from package.helper import execute\n\n\ndef run():\n    execute(input())\n"
+    (tmp_path / "app.py").write_text(caller, encoding="utf-8")
+
+    analysis = engine.analyze_project(tmp_path, [engine.BUNDLED_PLUGINS])
+
+    assert [(f.rule_id, Path(str(f.span.source_id)).name) for f in analysis.findings] == [
+        ("syntax-error", "__init__.py"),
+        ("command-injection", "app.py"),
+    ]
+
+
 @pytest.mark.parametrize("option", ["--check", "--emit-ir"])
 def test_such_a_link_given_to_the_command_is_an_error(
     tmp_path: Path, option: str, link: Link, capsys: pytest.CaptureFixture[str]
