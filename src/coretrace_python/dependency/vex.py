@@ -164,7 +164,7 @@ def _status(
             f"{', '.join(sorted(required_by))}, whose code is not analysed.{ruled}"
         )
     if dependencies.errors:
-        unread = "; ".join(error.removeprefix(f"{root}{os.sep}") for error in dependencies.errors)
+        unread = "; ".join(error.replace(f"{root}{os.sep}", "") for error in dependencies.errors)
         return _investigating(
             f"No code of the project reaches {entries}, but other installed packages may require "
             f"{package}, as not every dependency file could be read in full ({unread}).{ruled}"
