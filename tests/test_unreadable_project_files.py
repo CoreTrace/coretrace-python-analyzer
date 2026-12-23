@@ -18,6 +18,7 @@ import pytest
 from coretrace_python import engine
 from coretrace_python.cli import EXIT_ERROR, main
 from coretrace_python.findings import Finding
+from coretrace_python.source import manager
 from coretrace_python.source.manager import module_name_for
 
 needs_permissions = pytest.mark.skipif(
@@ -258,6 +259,16 @@ def test_a_call_into_a_package_whose_init_file_is_such_a_link_is_followed(tmp_pa
         ("syntax-error", "__init__.py"),
         ("command-injection", "app.py"),
     ]
+
+
+@pytest.mark.parametrize("root", [None, Path("/"), Path("/a")])
+def test_the_search_for_a_package_ends_at_the_root_of_the_file_system(monkeypatch: pytest.MonkeyPatch, root: Path | None) -> None:
+    """An ``__init__.py`` may be there too, as in a container whose project is at ``/``."""
+
+    asked = iter(range(10))
+    monkeypatch.setattr(manager, "holds_file", lambda path: next(asked) is not None)
+
+    assert module_name_for(Path("/a/b.py"), root) == "a.b"
 
 
 @pytest.mark.parametrize("option", ["--check", "--emit-ir"])
