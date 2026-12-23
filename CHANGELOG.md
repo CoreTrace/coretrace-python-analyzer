@@ -102,6 +102,9 @@
   than ten only, raised a `ValueError` when it was passed to a function or was the key a
   random value is stored under: it is now a constant too long to record, and `--emit-ir`
   writes it in hexadecimal.
+- A loop that computes what is not a number from literals, such as `1e999 % 2.0`, no longer
+  makes the analysis run for ever. The constant propagation held the result for a constant,
+  and it differs from itself.
 - The analyzer establishes, for each parameter of a project, the constants every call
   passes, through keywords, defaults, callers' own parameters and recursion, once every
   module is analysed. `--analysis-world` (`analyze_project(world=...)`) says who may call
