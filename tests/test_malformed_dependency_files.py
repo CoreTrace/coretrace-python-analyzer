@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from coretrace_python import engine
-from coretrace_python.dependency import DependencyGraph, parse_dependencies
+from coretrace_python.dependency import DependencyGraph, parse_dependencies, render_sbom
 from coretrace_python.source import SourceManager
 
 PROJECT = "[project]\nname = 'app'\nversion = '1'\n"
@@ -186,6 +186,20 @@ def test_a_lock_file_without_a_package_pins_none(name: str, text: str) -> None:
     assert (graph.names, graph.errors) == ((), ())
 
 
+def write(root: Path, files: dict[str, str]) -> None:
+    for name, text in files.items():
+        (root / name).write_text(text, encoding="utf-8")
+
+
+def vulnerable(root: Path, files: dict[str, str]) -> list[tuple[str, str]]:
+    """The file and the message of each vulnerable requirement of a project of ``files``."""
+
+    advisory = {"id": "X-1", "package": "good", "vulnerable": "<2", "summary": "A flaw.", "severity": "high"}
+    write(root, {"advisories.json": json.dumps({"schema": 1, "advisories": [advisory]}), **files})
+    findings = engine.analyze_project(root, [engine.BUNDLED_PLUGINS]).findings
+    return [(Path(str(f.span.source_id)).name, f.message) for f in findings if f.rule_id != "syntax-error"]
+
+
 MALFORMED = "\n[[package]]\nname = 1\n"
 SAFE = GOOD.replace("1.0", "2.0")
 
@@ -211,10 +225,45 @@ SAFE = GOOD.replace("1.0", "2.0")
 def test_a_file_its_tools_refuse_narrows_nothing_another_file_requires(
     tmp_path: Path, files: dict[str, str], affected: bool
 ) -> None:
-    advisory = {"id": "X-1", "package": "good", "vulnerable": "<2", "summary": "A flaw.", "severity": "high"}
-    for name, text in {"advisories.json": json.dumps({"schema": 1, "advisories": [advisory]}), **files}.items():
-        (tmp_path / name).write_text(text, encoding="utf-8")
+    assert len(vulnerable(tmp_path, files)) == affected
 
-    analysis = engine.analyze_project(tmp_path, [engine.BUNDLED_PLUGINS])
 
-    assert [f.rule_id for f in analysis.findings if f.rule_id != "syntax-error"] == ["vulnerable-dependency"] * affected
+@pytest.mark.parametrize(
+    ("files", "place", "versions"),
+    [
+        ({"requirements.txt": "good>=2\n", "uv.lock": GOOD + MALFORMED}, "requirements.txt", ">=2 || ==1.0"),
+        ({"requirements.txt": "good==2.0\n", "poetry.lock": GOOD + MALFORMED}, "requirements.txt", "==2.0 || ==1.0"),
+        ({"pyproject.toml": PROJECT + "dependencies = ['good==2.0', 1]\n", "uv.lock": GOOD + MALFORMED}, "pyproject.toml", "==2.0 || ==1.0"),
+        ({"requirements.txt": "good==2.0\n", "pyproject.toml": PROJECT + "dependencies = ['good==1.0', 1]\n"}, "requirements.txt", "==2.0 || ==1.0"),
+        ({"poetry.lock": SAFE, "uv.lock": GOOD + MALFORMED}, "uv.lock", "==2.0 || ==1.0"),
+        ({"requirements.txt": "good==2.0\n", "poetry.lock": GOOD.replace("1.0", "1.5") + MALFORMED, "uv.lock": GOOD + MALFORMED}, "requirements.txt", "==2.0 || ==1.5 || ==1.0"),
+    ],
+    ids=["a range", "a version", "a file refused too", "a refused pyproject.toml", "a lock file", "two refused lock files"],
+)
+def test_the_version_a_refused_file_pins_stays_beside_what_the_others_require(
+    tmp_path: Path, files: dict[str, str], place: str, versions: str
+) -> None:
+    found = vulnerable(tmp_path, files)
+
+    assert found == [(place, f"X-1: good <2 is allowed by good{versions}: A flaw.")]
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        {"requirements.txt": "good==2.0\n", "uv.lock": SAFE + MALFORMED},
+        {"requirements.txt": "good>=2\n", "uv.lock": SAFE + MALFORMED},
+    ],
+    ids=["the same version", "a version of the range"],
+)
+def test_the_version_a_refused_file_pins_adds_nothing_the_others_exclude(tmp_path: Path, files: dict[str, str]) -> None:
+    assert vulnerable(tmp_path, files) == []
+
+
+def test_a_bill_of_materials_gives_no_version_to_a_package_two_files_pin_apart(tmp_path: Path) -> None:
+    write(tmp_path, {"requirements.txt": "good==2.0\n", "uv.lock": GOOD + MALFORMED})
+
+    (component,) = json.loads(render_sbom(engine.resolve_dependencies(tmp_path, SourceManager()), [], "tool", "1"))["components"]
+
+    assert (component["purl"], component.get("version")) == ("pkg:pypi/good", None)
+    assert component["properties"] == [{"name": "coretrace:specifier", "value": "==2.0 || ==1.0"}]
