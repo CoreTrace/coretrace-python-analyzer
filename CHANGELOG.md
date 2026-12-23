@@ -182,6 +182,9 @@
   its options, such as `--hash`: a range followed by a backslash or by an option allowed any
   version. A line that installs from a URL or a path is no longer read as a package named
   `https`, `git` or `file`: it is the package its `#egg=` names, if any.
+- A requirement of `[project]` that pip and uv refuse, such as `foo^1.0`, and a constraint
+  that Poetry refuses, such as `latest`, are reported as a `syntax-error`. The package is
+  checked at any version.
 
 ## 0.25.0 (2026-11-01)
 
