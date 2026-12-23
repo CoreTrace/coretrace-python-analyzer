@@ -538,8 +538,9 @@ def _constraint(spec: object, where: str, refused: list[str]) -> str:
 
     if isinstance(spec, dict):
         spec, where = spec.get("version", ""), f"{where}.version"
-    specifier = _of(str, spec, where, refused)
-    return "" if specifier == "*" else specifier
+    specifier = _of(str, spec, where, refused).strip()
+    # Poetry takes a version alone, or after a single equals sign, for that version.
+    return "" if specifier == "*" else re.sub(r"^=?\s*(?=\d)", "==", specifier)
 
 
 def _named(value: object, where: str, refused: list[str], uv: bool) -> Iterator[tuple[int, dict[str, Any], str]]:
