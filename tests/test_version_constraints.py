@@ -197,3 +197,29 @@ def test_a_comment_is_not_continued() -> None:
     graph = parse_dependencies(SourceManager().add_source("requirements.txt", text))
 
     assert [(r.name, r.specifier, r.span.start_line) for r in graph.requirements] == [("bar", "==1.0", 3), ("baz", "==2.0", 5), ("foo", "==1.2.3", 2)]
+
+
+# --------------------------------------------------------------------------- versions
+
+
+@pytest.mark.parametrize(
+    ("specifier", "versions"),
+    [
+        ("!=1.2.*", "0.9 1.0 1.1.9 1.3 1.9 2.0 3.0 3.5 4.0"),
+        (">=1.0,!=1.2.*,<2", "1.0 1.1.9 1.3 1.9"),
+        ("!=1.*", "0.9 2.0 3.0 3.5 4.0"),
+        ("==1.2.*", "1.2 1.2.2 1.2.3 1.2.4 1.2.9"),
+        ("==1.*", "1.0 1.1.9 1.2 1.2.2 1.2.3 1.2.4 1.2.9 1.3 1.9"),
+        ("~=1", "1.0 1.1.9 1.2 1.2.2 1.2.3 1.2.4 1.2.9 1.3 1.9"),
+        ("!=1.2", "0.9 1.0 1.1.9 1.2.2 1.2.3 1.2.4 1.2.9 1.3 1.9 2.0 3.0 3.5 4.0"),
+    ],
+)
+def test_a_star_leaves_free_what_follows_whether_the_series_is_asked_for_or_left_out(specifier: str, versions: str) -> None:
+    assert allowed(declared("requirements.txt", f"foo{specifier}\n"), VERSIONS) == versions
+
+
+def test_a_series_left_out_is_not_vulnerable() -> None:
+    requirement = declared("requirements.txt", "foo>=1.0,!=1.2.*\n")
+
+    assert not requirement.may_match(">=1.2,<1.3")
+    assert requirement.may_match(">=1.2,<1.3.1")
