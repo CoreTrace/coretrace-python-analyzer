@@ -134,6 +134,15 @@
 
 - A `pyproject.toml` that is not valid TOML no longer stops the check of a directory with
   a `ValueError`: it is reported as a `syntax-error`, and the modules are still analysed.
+- A `pyproject.toml`, `poetry.lock` or `uv.lock` that is valid TOML but holds a value of
+  another kind than its tool reads, such as `project = "x"`, dependencies that are a table
+  or a requirement that is a number, or a locked version that is none, no longer stops the
+  check, nor passes in silence: a `syntax-error` names one such value, so a check without
+  `--fail-on` now fails there. What the file declares well is still read, but narrows no
+  requirement of another one, since what it pins may not be what is installed: a version it
+  pins is checked beside those the others allow.
+- A requirement of a `pyproject.toml` written over several lines, as uv and Poetry read it,
+  is no longer left out.
 
 ## 0.25.0 (2026-11-01)
 
