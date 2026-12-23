@@ -444,7 +444,7 @@ def _pyproject_requirements(data: Mapping[str, Any], source: SourceFile, refused
         location: Location = (
             SourceSpan(source.source_id, *place)
             if place is not None
-            else file_location(source.source_id, path, text)
+            else file_location(source.source_id, path, f"{path[-1]}{value}" if isinstance(value, list) else text)
         )
         found.append(replace(requirement, span=location))
 
