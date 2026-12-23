@@ -25,7 +25,8 @@ def _component(requirement: Requirement) -> dict[str, object]:
         component["version"] = str(requirement.pinned)
     component["purl"] = reference
     properties: list[dict[str, str]] = []
-    if requirement.specifier:
+    # The document is made for others: anything else may hold a password.
+    if requirement.by_version:
         properties.append({"name": "coretrace:specifier", "value": requirement.specifier})
     if requirement.optional:
         properties.append({"name": "coretrace:optional", "value": "true"})

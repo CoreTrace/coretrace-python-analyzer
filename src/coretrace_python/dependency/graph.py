@@ -39,6 +39,7 @@ _WHEEL = re.compile(r"([^-]+)-([^-]+)(-\d[^-]*)?(-[^-]+){3}\.whl")
 _EDITABLE = re.compile(r"(?:^|\s)(?:-e|--editable)[\s=]*(\S+)")
 _COMMENT = re.compile(r"(^|\s)#.*")
 _CLAUSE = re.compile(r"^(===|==|!=|<=|>=|~=|<|>|\^|~)\s*([vV]?[0-9][0-9A-Za-z.*+!_-]*)$")
+_CREDENTIALS = re.compile(r"(?<=://)[^/\s]*@")
 _NAME = re.compile(r"[a-z\d]([a-z\d._-]*[a-z\d])?", re.ASCII | re.IGNORECASE)
 # A version as PEP 440 defines it (appendix B): Poetry and uv read no other in a lock file.
 _PEP_440 = re.compile(
@@ -216,7 +217,8 @@ class Requirement:
 
     @classmethod
     def parse(cls, text: str, source_id: SourceId, line: int, optional: bool = False) -> Requirement | None:
-        cleaned = text.split("#", 1)[0].split(";", 1)[0].strip()
+        # Not what a URL gives before its host, which may be a password.
+        cleaned = _CREDENTIALS.sub("", text.split("#", 1)[0].split(";", 1)[0].strip())
         match = _REQUIREMENT.match(cleaned)
         if match is None or not match.group(1):
             return None
@@ -235,6 +237,13 @@ class Requirement:
         if self.pinned is not None:
             return self.pinned.satisfies(vulnerable)
         return _meet(*_ranges_of(vulnerable, self.specifier))
+
+    @property
+    def by_version(self) -> bool:
+        """Whether the specifier gives versions, and nothing else, such as a URL."""
+
+        clauses = re.split(r",|\|\|", self.specifier)
+        return all(_CLAUSE.match(clause.strip()) is not None for clause in clauses)
 
     @property
     def versions(self) -> str:
