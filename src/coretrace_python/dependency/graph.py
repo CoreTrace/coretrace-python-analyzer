@@ -21,6 +21,7 @@ from operator import itemgetter
 from pathlib import PurePath, PurePosixPath
 from types import MappingProxyType
 from typing import Any, ClassVar, TypeVar
+from urllib.parse import unquote
 
 from coretrace_python.analysis import Analysis, AnalysisContext
 from coretrace_python.findings import Severity
@@ -33,6 +34,10 @@ _REQUIREMENT = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(\[[^\]]*\])?\s*\
 # What a line of a requirements file installs without naming a package first: a URL, or the
 # path of a directory or of an archive.
 _LOCATION = re.compile(r"\s*([A-Za-z][A-Za-z0-9+.-]*:|[^\s@#=<>!~;,(]*[/\\]|[^\s@]+\.(whl|zip|tar\.\w+|tgz)(\s|$))")
+# The file name of a wheel: a name, a version, a build number or not, and three tags.
+_WHEEL = re.compile(r"([^-]+)-([^-]+)(-\d[^-]*)?(-[^-]+){3}\.whl")
+_EDITABLE = re.compile(r"(?:^|\s)(?:-e|--editable)[\s=]*(\S+)")
+_COMMENT = re.compile(r"(^|\s)#.*")
 _CLAUSE = re.compile(r"^(===|==|!=|<=|>=|~=|<|>|\^|~)\s*([vV]?[0-9][0-9A-Za-z.*+!-]*)$")
 _NAME = re.compile(r"[a-z\d]([a-z\d._-]*[a-z\d])?", re.ASCII | re.IGNORECASE)
 # A version as PEP 440 defines it (appendix B): Poetry and uv read no other in a lock file.
@@ -216,7 +221,8 @@ class Requirement:
         if match is None or not match.group(1):
             return None
         specifier = ",".join(" ".join(part.split()) for part in match.group(3).split(",") if part.strip())
-        pinned = None
+        wheel = _wheel(specifier) if specifier.startswith("@") else None
+        pinned = None if wheel is None else Version.parse(wheel.group(2))
         clauses = [c for c in specifier.split(",") if c]
         if len(clauses) == 1 and clauses[0].startswith("==") and not clauses[0].endswith(".*") and "||" not in specifier:
             pinned = Version.parse(clauses[0].lstrip("="))
@@ -451,7 +457,10 @@ def _parse_requirements_txt(source: SourceFile) -> DependencyGraph:
     for number, line in _joined_lines(source.text):
         # The options of a requirement, such as its hashes, follow it.
         text = f" {line}".split(" -", 1)[0]
-        if _LOCATION.match(text) is not None:
+        editable = _EDITABLE.search(_COMMENT.sub("", line))
+        if editable is not None:
+            text = _named_by(editable.group(1))
+        elif _LOCATION.match(text) is not None:
             text = _named_by(text)
         requirement = Requirement.parse(text, source.source_id, number)
         if requirement is not None:
@@ -460,10 +469,20 @@ def _parse_requirements_txt(source: SourceFile) -> DependencyGraph:
 
 
 def _named_by(location: str) -> str:
-    """The requirement a URL or a path gives after ``#egg=``; nothing when it gives none."""
+    """The requirement a URL or a path gives after ``#egg=``, or in the name of a wheel;
+    nothing when it gives none."""
 
     parameters = location.partition("#")[2].split("&")
-    return next((each.removeprefix("egg=") for each in parameters if each.startswith("egg=")), "")
+    wheel = _wheel(location)
+    named = "" if wheel is None else f"{wheel.group(1)}=={wheel.group(2)}"
+    return next((each.removeprefix("egg=") for each in parameters if each.startswith("egg=")), named)
+
+
+def _wheel(location: str) -> re.Match[str] | None:
+    """The name of the wheel that a URL or a path leads to, if it is one."""
+
+    path = re.split(r"[\s#?\[]", location.lstrip("@ \t"), maxsplit=1)[0]
+    return _WHEEL.fullmatch(re.split(r"[/\\]", unquote(path))[-1])
 
 
 def _joined_lines(text: str) -> Iterator[tuple[int, str]]:
