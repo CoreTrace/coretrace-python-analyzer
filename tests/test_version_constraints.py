@@ -420,3 +420,14 @@ def test_a_pin_to_no_version_allows_any(specifier: str) -> None:
 )
 def test_an_underscore_may_separate_the_parts_of_a_version(specifier: str, versions: str) -> None:
     assert allowed(declared("requirements.txt", f"foo{specifier}\n"), VERSIONS) == versions
+
+
+@pytest.mark.parametrize(
+    ("constraint", "versions"),
+    [
+        *(("^0.0.0.1", "0.0.0.1 0.0.0.2"), ("^0.0.1.2", "0.0.1.2 0.0.1.9"), ("^0.0.1", "0.0.1 0.0.1.2 0.0.1.9")),
+        *(("^0.0", "0.0.0.1 0.0.0.2 0.0.1 0.0.1.2 0.0.1.9 0.0.2"), ("^0.2.3", "0.2.3 0.2.9"), ("^0.2", "0.2 0.2.3 0.2.9")),
+    ],
+)
+def test_a_caret_looks_at_the_first_three_numbers(constraint: str, versions: str) -> None:
+    assert allowed(poetry(f"'{constraint}'"), "0.0.0.1 0.0.0.2 0.0.1 0.0.1.2 0.0.1.9 0.0.2 0.1 0.2 0.2.3 0.2.9 0.3") == versions
