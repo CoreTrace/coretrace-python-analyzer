@@ -136,3 +136,26 @@ def test_only_a_constraint_that_allows_one_version_pins_it(constraint: str, pinn
 )
 def test_an_array_allows_what_each_of_its_constraints_allows(constraints: str, versions: str) -> None:
     assert allowed(poetry(constraints), VERSIONS) == versions
+
+
+# --------------------------------------------------------------------------- PEP 508
+
+# ``poetry add`` writes the versions of a ``[project]`` dependency in parentheses.
+@pytest.mark.parametrize(
+    ("text", "versions"),
+    [
+        ("foo (>=1.2,<2.0)", "1.2 1.2.2 1.2.3 1.2.4 1.2.9 1.3 1.9"),
+        ("foo(>=1.2,<2.0)", "1.2 1.2.2 1.2.3 1.2.4 1.2.9 1.3 1.9"),
+        ("foo[bar] ( >=1.2 , <2.0 ) ; python_version > '3.8'", "1.2 1.2.2 1.2.3 1.2.4 1.2.9 1.3 1.9"),
+        ("foo (==1.2.3)", "1.2.3"),
+        ("foo ()", VERSIONS),
+        ("foo>=1.2,<2.0", "1.2 1.2.2 1.2.3 1.2.4 1.2.9 1.3 1.9"),
+        ("foo @ https://example.org/foo-1.2.3.whl", VERSIONS),
+    ],
+)
+def test_versions_in_parentheses_are_read_as_those_without(text: str, versions: str) -> None:
+    listed = declared("requirements.txt", text + "\n")
+    published = declared("pyproject.toml", f'[project]\ndependencies = ["{text}"]\n')
+
+    assert allowed(listed, VERSIONS) == allowed(published, VERSIONS) == versions
+    assert (listed.pinned is not None) is (published.pinned is not None) is (versions == "1.2.3")
