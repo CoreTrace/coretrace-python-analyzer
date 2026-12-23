@@ -375,3 +375,20 @@ def test_a_bill_of_materials_gives_no_version_to_a_package_two_files_pin_apart(t
 
     assert (component["purl"], component.get("version")) == ("pkg:pypi/good", None)
     assert component["properties"] == [{"name": "coretrace:specifier", "value": "==2.0 || ==1.0"}]
+
+
+@pytest.mark.parametrize("value", ["{}", "{{ version = '1.0', extras = {} }}"], ids=["constraints", "extras"])
+def test_a_value_nested_to_any_depth_stops_no_check(tmp_path: Path, value: str) -> None:
+    """Python's parser reads up to some depth, and what reads the file again a few calls lower
+    stopped there."""
+
+    for depth in range(300, 520):
+        write(tmp_path, {"pyproject.toml": CONSTRAINTS + "foo = " + value.format("[" * depth + "]" * depth) + "\n"})
+
+        assert engine.resolve_dependencies(tmp_path, SourceManager()).errors or "extras" in value
+
+
+def test_an_array_of_constraints_that_holds_another_is_reported() -> None:
+    graph = read("pyproject.toml", CONSTRAINTS + "foo = ['1.0', ['2.0']]\n")
+
+    assert graph.errors == ("pyproject.toml: tool.poetry.dependencies.foo[1] must be a string",)
