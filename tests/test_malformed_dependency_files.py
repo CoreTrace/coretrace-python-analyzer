@@ -54,23 +54,39 @@ PYPROJECT = {
 }
 
 GOOD = "[[package]]\nname = 'good'\nversion = '1.0'\n"
+REGISTRY = "source = {registry = 'https://pypi.org/simple'}\n"
+UV_GOOD = GOOD + REGISTRY
+# A lock file by what it holds in place of what its tool reads; the packages read, each in
+# the version it is locked at.
 LOCKS = {
-    "packages that are a string": ("package = 'good'\n", "package must be an array", []),
-    "packages that are a table": ("[package]\nname = 'good'\n", "package must be an array", []),
-    "a package that is a string": ("package = ['foo', {name = 'good', version = '1.0'}]\n", "package[0] must be a table", ["good"]),
-    "a package without a name": ("[[package]]\nversion = '1.0'\n\n" + GOOD, "package[0].name must be a string", ["good"]),
-    "a name that is a number": ("[[package]]\nname = 1\n\n" + GOOD, "package[0].name must be a string", ["good"]),
-    "a version that is a number": ("[[package]]\nname = 'foo'\nversion = 1\n\n" + GOOD, "package[0].version must be a string", ["good"]),
-    "dependencies that are a string": (GOOD + "dependencies = 'foo'\n", "package[0].dependencies must be an array", ["good"]),
-    "dependencies that are an array of strings": (GOOD + "dependencies = ['foo']\n", "package[0].dependencies[0] must be a table", ["good"]),
-    "a dependency without a name": (GOOD + "dependencies = [{ marker = 'x' }]\n", "package[0].dependencies[0].name must be a string", ["good"]),
-    "a dependency whose name is a number": (GOOD + "dependencies = [{ name = 1 }]\n", "package[0].dependencies[0].name must be a string", ["good"]),
-    "optional dependencies that are an array": (GOOD + "optional-dependencies = []\n", "package[0].optional-dependencies must be a table", ["good"]),
-    "an extra that is a string": (GOOD + "optional-dependencies = { x = 'foo' }\n", "package[0].optional-dependencies.x must be an array", ["good"]),
-    "development dependencies that are an array": (GOOD + "dev-dependencies = []\n", "package[0].dev-dependencies must be a table", ["good"]),
-    "a source that is a string": (GOOD + "source = '.'\n", "package[0].source must be a table", ["good"]),
-    "a path that is a number": (GOOD + "source = { editable = 1 }\n", "package[0].source.editable must be a string", ["good"]),
+    "packages that are a string": ("package = 'good'\n", "package must be an array", {}),
+    "packages that are a table": ("[package]\nname = 'good'\n", "package must be an array", {}),
+    "a package that is a string": ("package = ['foo', {name = 'good', version = '1.0', source = {registry = 'x'}}]\n", "package[0] must be a table", {"good": "1.0"}),
+    "a package without a name": ("[[package]]\nversion = '1.0'\n" + REGISTRY + UV_GOOD, "package[0].name must be a string", {"good": "1.0"}),
+    "a name that is a number": ("[[package]]\nname = 1\n" + REGISTRY + UV_GOOD, "package[0].name must be a string", {"good": "1.0"}),
+    "a version that is a number": ("[[package]]\nname = 'foo'\nversion = 1\n" + REGISTRY + UV_GOOD, "package[0].version must be a string", {"good": "1.0"}),
+    "a source that is a string": (GOOD + "source = '.'\n", "package[0].source must be a table", {"good": "1.0"}),
 }
+POETRY_LOCKS = {
+    **LOCKS,
+    "dependencies that are a string": (GOOD + "dependencies = 'foo'\n", "package[0].dependencies must be a table", {"good": "1.0"}),
+    "the dependencies of uv": (GOOD + "dependencies = [{name = 'foo'}]\n", "package[0].dependencies must be a table", {"good": "1.0"}),
+}
+UV_LOCKS = {
+    **LOCKS,
+    "a package without a source": (GOOD, "package[0].source must be a table", {"good": "1.0"}),
+    "dependencies that are a string": (UV_GOOD + "dependencies = 'foo'\n", "package[0].dependencies must be an array", {"good": "1.0"}),
+    "the dependencies of Poetry": (UV_GOOD + "dependencies = {foo = '>=1'}\n", "package[0].dependencies must be an array", {"good": "1.0"}),
+    "dependencies that are an array of strings": (UV_GOOD + "dependencies = ['foo']\n", "package[0].dependencies[0] must be a table", {"good": "1.0"}),
+    "a dependency without a name": (UV_GOOD + "dependencies = [{marker = 'x'}]\n", "package[0].dependencies[0].name must be a string", {"good": "1.0"}),
+    "a dependency whose name is a number": (UV_GOOD + "dependencies = [{name = 1}]\n", "package[0].dependencies[0].name must be a string", {"good": "1.0"}),
+    "optional dependencies that are an array": (UV_GOOD + "optional-dependencies = []\n", "package[0].optional-dependencies must be a table", {"good": "1.0"}),
+    "an extra that is a string": (UV_GOOD + "optional-dependencies = {x = 'foo'}\n", "package[0].optional-dependencies.x must be an array", {"good": "1.0"}),
+    "development dependencies that are an array": (UV_GOOD + "dev-dependencies = []\n", "package[0].dev-dependencies must be a table", {"good": "1.0"}),
+    "a path that is a number": (GOOD + "source = {editable = 1}\n", "package[0].source.editable must be a string", {"good": "1.0"}),
+}
+MALFORMED_LOCKS = [("poetry.lock", *case) for case in POETRY_LOCKS.values()] + [("uv.lock", *case) for case in UV_LOCKS.values()]
+MALFORMED_LOCK_IDS = [*(f"poetry.lock: {label}" for label in POETRY_LOCKS), *(f"uv.lock: {label}" for label in UV_LOCKS)]
 
 
 def read(name: str, text: str) -> DependencyGraph:
@@ -85,23 +101,31 @@ def test_a_declaration_packaging_refuses_is_reported_and_the_others_are_read(tex
     assert [(r.name, r.specifier) for r in graph.requirements] == [(name, "") for name in names]
 
 
-@pytest.mark.parametrize("name", ["poetry.lock", "uv.lock"])
-@pytest.mark.parametrize(("text", "reason", "names"), LOCKS.values(), ids=LOCKS.keys())
-def test_a_package_its_tools_refuse_is_reported_and_the_others_are_read(name: str, text: str, reason: str, names: list[str]) -> None:
+@pytest.mark.parametrize(("name", "text", "reason", "locked"), MALFORMED_LOCKS, ids=MALFORMED_LOCK_IDS)
+def test_a_package_its_tool_refuses_is_reported_and_the_others_are_read(
+    name: str, text: str, reason: str, locked: dict[str, str | None]
+) -> None:
     graph = read(name, text)
 
     assert graph.errors == (f"{name}: {reason}",)
-    assert [(r.name, r.locked) for r in graph.requirements] == [(name, "1.0") for name in names]
+    assert {r.name: r.locked for r in graph.requirements} == locked
 
 
-@pytest.mark.parametrize("name", ["poetry.lock", "uv.lock"])
-def test_what_a_package_requires_is_read_beside_what_its_tools_refuse(name: str) -> None:
+def test_what_a_package_requires_is_read_beside_what_uv_refuses() -> None:
     dependencies = "dependencies = [1, {name = 'good'}]\noptional-dependencies = {x = 1, y = [{name = 'extra'}]}\n"
 
-    graph = read(name, "[[package]]\nname = 'foo'\nversion = '1.0'\nsource = {virtual = 1}\n" + dependencies + "\n" + GOOD)
+    graph = read("uv.lock", "[[package]]\nname = 'foo'\nversion = '1.0'\nsource = {virtual = 1}\n" + dependencies + "\n" + UV_GOOD)
 
-    assert graph.errors == (f"{name}: package[0].source.virtual must be a string",)
+    assert graph.errors == ("uv.lock: package[0].source.virtual must be a string",)
     assert [graph.required_by(package) for package in ("foo", "good", "extra")] == [frozenset(), {"foo"}, {"foo"}]
+
+
+# Poetry reads neither key, whatever it holds.
+@pytest.mark.parametrize("key", ["optional-dependencies = []", "optional-dependencies = {x = 'foo'}", "dev-dependencies = []", "source = {editable = 1}"])
+def test_what_only_uv_reads_of_a_package_does_not_make_a_lock_of_poetry_malformed(key: str) -> None:
+    graph = read("poetry.lock", f"{GOOD}{key}\n")
+
+    assert (graph.names, graph.errors, graph.required_by("foo")) == (("good",), (), None)
 
 
 def test_the_note_of_a_file_names_one_of_the_declarations_packaging_refuses() -> None:
@@ -112,11 +136,11 @@ def test_the_note_of_a_file_names_one_of_the_declarations_packaging_refuses() ->
 
 @pytest.mark.parametrize(
     ("name", "text", "reason", "names"),
-    [("pyproject.toml", *case) for case in PYPROJECT.values()] + [(name, *case) for name in ("poetry.lock", "uv.lock") for case in LOCKS.values()],
-    ids=[*PYPROJECT, *(f"{name}: {label}" for name in ("poetry.lock", "uv.lock") for label in LOCKS)],
+    [("pyproject.toml", *case) for case in PYPROJECT.values()] + MALFORMED_LOCKS,
+    ids=[*PYPROJECT, *MALFORMED_LOCK_IDS],
 )
 def test_the_check_reports_the_file_and_its_vulnerable_requirements(
-    tmp_path: Path, name: str, text: str, reason: str, names: list[str]
+    tmp_path: Path, name: str, text: str, reason: str, names: list[str] | dict[str, str | None]
 ) -> None:
     advisory = {"id": "X-1", "package": "good", "vulnerable": "<2", "summary": "A flaw.", "severity": "high"}
     (tmp_path / "advisories.json").write_text(json.dumps({"schema": 1, "advisories": [advisory]}), encoding="utf-8")
@@ -128,7 +152,7 @@ def test_the_check_reports_the_file_and_its_vulnerable_requirements(
     assert sorted((f.rule_id, Path(str(f.span.source_id)).name) for f in analysis.findings) == [
         ("command-injection", "app.py"),
         ("syntax-error", name),
-        *[("vulnerable-dependency", name)] * names.count("good"),
+        *[("vulnerable-dependency", name)] * ("good" in names),
     ]
     assert analysis.findings[0].message.endswith(f"{name}: {reason}")
     assert [c.status for c in analysis.coverage.details] == ["analysed"]
@@ -163,7 +187,7 @@ def test_a_lock_of_uv_may_leave_out_the_version_of_a_package() -> None:
     graph = read(
         "uv.lock",
         "[[package]]\nname = 'app'\nsource = { editable = '.' }\ndependencies = [{ name = 'good' }]\n\n"
-        "[package.optional-dependencies]\nx = [{ name = 'foo' }]\n\n[package.dev-dependencies]\ndev = [{ name = 'bar' }]\n\n" + GOOD,
+        "[package.optional-dependencies]\nx = [{ name = 'foo' }]\n\n[package.dev-dependencies]\ndev = [{ name = 'bar' }]\n\n" + UV_GOOD,
     )
 
     assert (graph.names, graph.errors) == (("good",), ())
@@ -201,20 +225,20 @@ def vulnerable(root: Path, files: dict[str, str]) -> list[tuple[str, str]]:
 
 
 MALFORMED = "\n[[package]]\nname = 1\n"
-SAFE = GOOD.replace("1.0", "2.0")
+SAFE, UV_SAFE = GOOD.replace("1.0", "2.0"), UV_GOOD.replace("1.0", "2.0")
 
 
 @pytest.mark.parametrize(
     ("files", "affected"),
     [
         ({"pyproject.toml": PROJECT + "dependencies = ['good>=1']\n"}, True),
-        ({"pyproject.toml": PROJECT + "dependencies = ['good>=1']\n", "uv.lock": SAFE}, False),
-        ({"pyproject.toml": PROJECT + "dependencies = ['good>=1']\n", "uv.lock": SAFE + MALFORMED}, True),
+        ({"pyproject.toml": PROJECT + "dependencies = ['good>=1']\n", "uv.lock": UV_SAFE}, False),
+        ({"pyproject.toml": PROJECT + "dependencies = ['good>=1']\n", "uv.lock": UV_SAFE + MALFORMED}, True),
         ({"pyproject.toml": PROJECT + "dependencies = ['good']\n", "poetry.lock": SAFE + MALFORMED}, True),
         ({"requirements.txt": "good\n", "pyproject.toml": PROJECT + "dependencies = ['good==2.0']\n"}, False),
         ({"requirements.txt": "good\n", "pyproject.toml": PROJECT + "dependencies = ['good==2.0', 1]\n"}, True),
-        ({"poetry.lock": SAFE + MALFORMED, "uv.lock": GOOD}, True),
-        ({"poetry.lock": GOOD, "uv.lock": SAFE + MALFORMED}, True),
+        ({"poetry.lock": SAFE + MALFORMED, "uv.lock": UV_GOOD}, True),
+        ({"poetry.lock": GOOD, "uv.lock": UV_SAFE + MALFORMED}, True),
     ],
     ids=[
         *("a declared range", "a lock file", "a lock file its tools refuse", "a declared package beside such a lock file"),
@@ -231,12 +255,12 @@ def test_a_file_its_tools_refuse_narrows_nothing_another_file_requires(
 @pytest.mark.parametrize(
     ("files", "place", "versions"),
     [
-        ({"requirements.txt": "good>=2\n", "uv.lock": GOOD + MALFORMED}, "requirements.txt", ">=2 || ==1.0"),
+        ({"requirements.txt": "good>=2\n", "uv.lock": UV_GOOD + MALFORMED}, "requirements.txt", ">=2 || ==1.0"),
         ({"requirements.txt": "good==2.0\n", "poetry.lock": GOOD + MALFORMED}, "requirements.txt", "==2.0 || ==1.0"),
-        ({"pyproject.toml": PROJECT + "dependencies = ['good==2.0', 1]\n", "uv.lock": GOOD + MALFORMED}, "pyproject.toml", "==2.0 || ==1.0"),
+        ({"pyproject.toml": PROJECT + "dependencies = ['good==2.0', 1]\n", "uv.lock": UV_GOOD + MALFORMED}, "pyproject.toml", "==2.0 || ==1.0"),
         ({"requirements.txt": "good==2.0\n", "pyproject.toml": PROJECT + "dependencies = ['good==1.0', 1]\n"}, "requirements.txt", "==2.0 || ==1.0"),
-        ({"poetry.lock": SAFE, "uv.lock": GOOD + MALFORMED}, "uv.lock", "==2.0 || ==1.0"),
-        ({"requirements.txt": "good==2.0\n", "poetry.lock": GOOD.replace("1.0", "1.5") + MALFORMED, "uv.lock": GOOD + MALFORMED}, "requirements.txt", "==2.0 || ==1.5 || ==1.0"),
+        ({"poetry.lock": SAFE, "uv.lock": UV_GOOD + MALFORMED}, "uv.lock", "==2.0 || ==1.0"),
+        ({"requirements.txt": "good==2.0\n", "poetry.lock": GOOD.replace("1.0", "1.5") + MALFORMED, "uv.lock": UV_GOOD + MALFORMED}, "requirements.txt", "==2.0 || ==1.5 || ==1.0"),
     ],
     ids=["a range", "a version", "a file refused too", "a refused pyproject.toml", "a lock file", "two refused lock files"],
 )
@@ -251,8 +275,8 @@ def test_the_version_a_refused_file_pins_stays_beside_what_the_others_require(
 @pytest.mark.parametrize(
     "files",
     [
-        {"requirements.txt": "good==2.0\n", "uv.lock": SAFE + MALFORMED},
-        {"requirements.txt": "good>=2\n", "uv.lock": SAFE + MALFORMED},
+        {"requirements.txt": "good==2.0\n", "uv.lock": UV_SAFE + MALFORMED},
+        {"requirements.txt": "good>=2\n", "uv.lock": UV_SAFE + MALFORMED},
     ],
     ids=["the same version", "a version of the range"],
 )
@@ -261,7 +285,7 @@ def test_the_version_a_refused_file_pins_adds_nothing_the_others_exclude(tmp_pat
 
 
 def test_a_bill_of_materials_gives_no_version_to_a_package_two_files_pin_apart(tmp_path: Path) -> None:
-    write(tmp_path, {"requirements.txt": "good==2.0\n", "uv.lock": GOOD + MALFORMED})
+    write(tmp_path, {"requirements.txt": "good==2.0\n", "uv.lock": UV_GOOD + MALFORMED})
 
     (component,) = json.loads(render_sbom(engine.resolve_dependencies(tmp_path, SourceManager()), [], "tool", "1"))["components"]
 
