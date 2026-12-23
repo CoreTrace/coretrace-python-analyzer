@@ -413,3 +413,10 @@ def test_a_pin_to_no_version_allows_any(specifier: str) -> None:
 
     assert requirement.pinned is None
     assert allowed(requirement, VERSIONS) == VERSIONS
+
+
+@pytest.mark.parametrize(
+    ("specifier", "versions"), [(">=2.0_rc1", "2.0 3.0 3.5 4.0"), ("<1.2_beta.1", "0.9 1.0 1.1.9"), ("==1.2_post1", "1.2"), ("~=1.2_dev0", "1.2 1.2.2 1.2.3 1.2.4 1.2.9 1.3 1.9")]
+)
+def test_an_underscore_may_separate_the_parts_of_a_version(specifier: str, versions: str) -> None:
+    assert allowed(declared("requirements.txt", f"foo{specifier}\n"), VERSIONS) == versions
