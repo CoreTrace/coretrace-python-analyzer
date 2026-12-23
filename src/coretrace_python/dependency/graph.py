@@ -25,7 +25,7 @@ from coretrace_python.semantic.symbols import SymbolId
 from coretrace_python.source import Location, SourceFile, SourceId, SourceSpan, lines_of
 from coretrace_python.source.positions import Pointer, TomlPositions, file_location
 
-_REQUIREMENT = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(\[[^\]]*\])?\s*(.*)$")
+_REQUIREMENT = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(\[[^\]]*\])?\s*(.*)$", re.DOTALL)
 _CLAUSE = re.compile(r"^(===|==|!=|<=|>=|~=|<|>|\^)\s*([0-9][0-9A-Za-z.*+!-]*)$")
 _NAME = re.compile(r"[a-z\d]([a-z\d._-]*[a-z\d])?", re.ASCII | re.IGNORECASE)
 # A version as PEP 440 defines it (appendix B): Poetry and uv read no other in a lock file.
@@ -147,7 +147,7 @@ class Requirement:
         match = _REQUIREMENT.match(cleaned)
         if match is None or not match.group(1):
             return None
-        specifier = ",".join(part.strip() for part in match.group(3).split(",") if part.strip())
+        specifier = ",".join(" ".join(part.split()) for part in match.group(3).split(",") if part.strip())
         pinned = None
         clauses = [c for c in specifier.split(",") if c]
         if len(clauses) == 1 and clauses[0].startswith("==") and not clauses[0].endswith(".*"):
