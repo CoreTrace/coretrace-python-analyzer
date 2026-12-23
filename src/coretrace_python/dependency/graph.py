@@ -146,7 +146,7 @@ def _range(clause: _Clause, length: int) -> _Range:
         # ``~=`` leaves the last number free, Poetry's ``~`` every one after the second.
         fixed = (parts[:-1] or parts) if operator == "~=" else parts[:2]
     elif operator == "^":
-        fixed = parts[: next((index for index, part in enumerate(parts, 1) if part), len(parts))]
+        fixed = parts[: next((index for index, part in enumerate(parts[:3], 1) if part), 3)]
     elif star:
         fixed = parts
     else:
