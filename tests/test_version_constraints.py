@@ -105,6 +105,8 @@ def test_a_vulnerable_range_a_tilde_excludes_is_not_allowed() -> None:
         (">=1.0 <1.2 || >=3.5", "1.0 1.1.9 3.5 4.0"),
         # An older Poetry takes an x for a star.
         ("1.2.x || 3.X", "1.2 1.2.2 1.2.3 1.2.4 1.2.9 3.0 3.5"),
+        # The development version of a package, which Poetry takes for its version zero.
+        ("^1.2 || dev", VERSIONS),
         # A star beside a clause adds nothing to it, and as an alternative allows any version.
         ("*,<1.2", "0.9 1.0 1.1.9"),
         ("* || 1.2", VERSIONS),
@@ -158,6 +160,21 @@ def test_any_version_without_a_line_is_told_apart_as_0_25_0_tells_it() -> None:
     assert requirement.span == file_location(SourceId("pyproject.toml"), ("tool", "poetry", "dependencies", "foo"), "foo")
 
 
+@pytest.mark.parametrize("constraint", ["", " ", "latest", "^one", "1.0 beta", ">=1.0 foo", ">=", "||", "^1.0 || ", "(==2.0)", "(>=1.2,<1.3 || >=3.5)"])
+@pytest.mark.parametrize(
+    ("form", "where"),
+    [("'{}'", ""), ("{{ version = '{}', optional = true }}", ".version"), ("['^2.0', '{}']", "[1]")],
+    ids=["alone", "in a table", "in an array"],
+)
+def test_a_constraint_poetry_refuses_is_reported_and_allows_any_version(constraint: str, form: str, where: str) -> None:
+    text = f"[tool.poetry.dependencies]\nbar = '1.0'\nfoo = {form.format(constraint)}\n"
+
+    graph = parse_dependencies(SourceManager().add_source("pyproject.toml", text))
+
+    assert graph.errors == (f"pyproject.toml: tool.poetry.dependencies.foo{where} must be a constraint",)
+    assert [(r.name, r.specifier, r.pinned is None) for r in graph.requirements] == [("bar", "==1.0", False), ("foo", "", True)]
+
+
 # --------------------------------------------------------------------------- PEP 508
 
 # ``poetry add`` writes the versions of a ``[project]`` dependency in parentheses.
@@ -179,6 +196,24 @@ def test_versions_in_parentheses_are_read_as_those_without(text: str, versions: 
 
     assert allowed(listed, VERSIONS) == allowed(published, VERSIONS) == versions
     assert (listed.pinned is not None) is (published.pinned is not None) is (versions == "1.2.3")
+
+
+@pytest.mark.parametrize("specifier", ["^1.0", "~1.0", "=1.0", " 1.0", "==3.0 beta", ">=1 <2", " bar", "[", ">=", "<>1.0", "==1.0 || ==2.0"])
+def test_a_requirement_in_no_format_is_reported_and_allows_any_version(specifier: str) -> None:
+    text = f"[project]\ndependencies = ['bar==1.0', 'foo{specifier}']\n"
+
+    graph = parse_dependencies(SourceManager().add_source("pyproject.toml", text))
+
+    assert graph.errors == ("pyproject.toml: project.dependencies[1] must be a requirement",)
+    assert [(r.name, r.specifier, r.pinned is None) for r in graph.requirements] == [("bar", "==1.0", False), ("foo", "", True)]
+
+
+@pytest.mark.parametrize(
+    "specifier",
+    ["", "[a,b]", ">=1", " >= 1 , < 2 ", "(>=1)", " (>=1,<2) ", ">=1,", "~=1.4", "===any", "==1.*", "!=1.2.*", "==1!1.0+local.1", " @ https://example.org/foo,1.0.zip", "@git+https://example.org/foo.git@main", ">=1.0rc1.dev2; python_version < '3.9'"],
+)
+def test_a_requirement_packaging_reads_is_not_reported(specifier: str) -> None:
+    declared("pyproject.toml", f"[project]\ndependencies = [\"foo{specifier}\"]\n")
 
 
 # --------------------------------------------------------------------------- requirements.txt
