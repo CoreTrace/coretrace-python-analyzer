@@ -415,6 +415,15 @@ def _merged(declared: Declared) -> Requirement:
     return replace(written, pinned=pinned, optional=optional)
 
 
+@dataclass(frozen=True)
+class UnnamedPackage:
+    """A line of a requirements file that installs what is at ``location``, a URL or a path,
+    and does not say which package that is."""
+
+    span: SourceSpan
+    location: str
+
+
 class DependencyGraph:
     def __init__(
         self,
@@ -422,9 +431,11 @@ class DependencyGraph:
         errors: tuple[str, ...] = (),
         dependents: Mapping[str, frozenset[str]] | None = None,
         declared: Mapping[str, Declared] | None = None,
+        unnamed: tuple[UnnamedPackage, ...] = (),
     ) -> None:
         self._requirements = MappingProxyType(dict(sorted((requirements or {}).items())))
         self.errors = errors
+        self.unnamed = unnamed
         self._dependents = MappingProxyType(dict(dependents or {}))
         self._declared = declared or {name: ((each, bool(errors)),) for name, each in self._requirements.items()}
 
@@ -455,7 +466,7 @@ class DependencyGraph:
         dependents = dict(self._dependents)
         for name, found in other._dependents.items():
             dependents[name] = dependents.get(name, frozenset()) | found
-        return DependencyGraph(merged, self.errors + other.errors, dependents, declared)
+        return DependencyGraph(merged, self.errors + other.errors, dependents, declared, self.unnamed + other.unnamed)
 
 
 def parse_dependencies(source: SourceFile) -> DependencyGraph:
@@ -474,18 +485,18 @@ def parse_dependencies(source: SourceFile) -> DependencyGraph:
 
 def _parse_requirements_txt(source: SourceFile) -> DependencyGraph:
     found: dict[str, Requirement] = {}
+    unnamed: list[UnnamedPackage] = []
     for number, line in _joined_lines(source.text):
         # The options of a requirement, such as its hashes, follow it.
         text = f" {line}".split(" -", 1)[0]
         editable = _EDITABLE.search(_COMMENT.sub("", line))
-        if editable is not None:
-            text = _named_by(editable.group(1))
-        elif _LOCATION.match(text) is not None:
-            text = _named_by(text)
-        requirement = Requirement.parse(text, source.source_id, number)
+        location = editable.group(1) if editable is not None else text.strip() if _LOCATION.match(text) else None
+        requirement = Requirement.parse(text if location is None else _named_by(location), source.source_id, number)
         if requirement is not None:
             found[requirement.name] = requirement
-    return DependencyGraph(found)
+        elif location is not None:
+            unnamed.append(UnnamedPackage(SourceSpan(source.source_id, number, 1), location))
+    return DependencyGraph(found, unnamed=tuple(unnamed))
 
 
 def _named_by(location: str) -> str:
