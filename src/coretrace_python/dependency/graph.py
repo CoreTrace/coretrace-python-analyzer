@@ -27,6 +27,7 @@ from coretrace_python.source.positions import Pointer, TomlPositions, file_locat
 
 _REQUIREMENT = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(\[[^\]]*\])?\s*(.*)$")
 _CLAUSE = re.compile(r"^(===|==|!=|<=|>=|~=|<|>|\^)\s*([0-9][0-9A-Za-z.*+!-]*)$")
+_NAME = re.compile(r"[a-z\d]([a-z\d._-]*[a-z\d])?", re.ASCII | re.IGNORECASE)
 # A version as PEP 440 defines it (appendix B): Poetry and uv read no other in a lock file.
 _PEP_440 = re.compile(
     r"\s*v?(\d+!)?\d+(\.\d+)*([-_.]?(alpha|a|beta|b|preview|pre|c|rc)[-_.]?\d*)?"
@@ -483,13 +484,16 @@ def _poetry_specifier(spec: object, where: str, refused: list[str]) -> str:
     return "" if specifier == "*" else specifier
 
 
-def _named(value: object, where: str, refused: list[str]) -> Iterator[tuple[int, dict[str, Any], str]]:
-    """Every table of the array ``where`` holds in a lock file: its index, itself and its name."""
+def _named(value: object, where: str, refused: list[str], uv: bool) -> Iterator[tuple[int, dict[str, Any], str]]:
+    """Every table of the array ``where`` holds in a lock file: its index, itself and its
+    name, which uv checks and Poetry does not."""
 
     for index, entry in enumerate(_of(list, value, where, refused)):
         table = _of(dict, entry, f"{where}[{index}]", refused)
         name = _of(str, table.get("name"), f"{where}[{index}].name", refused)
-        if name:
+        if uv and _NAME.fullmatch(name) is None:
+            refused.append(f"{where}[{index}].name must be a package name")
+        elif name:
             yield index, table, name
 
 
@@ -502,7 +506,7 @@ def _lock_requirements(
 
     found: list[Requirement] = []
     positions = TomlPositions(source.text)
-    for index, package, name in _named(data.get("package", []), "package", refused):
+    for index, package, name in _named(data.get("package", []), "package", refused, uv):
         origin = _of(dict, package.get("source", None if uv else {}), f"package[{index}].source", refused)
         version = package.get("version")
         if uv and version is None and origin and "registry" not in origin:
@@ -528,7 +532,7 @@ def _lock_dependents(data: Mapping[str, Any], refused: list[str], uv: bool) -> d
     packages — uv's editable or virtual sources inside the project — are not others."""
 
     dependents: dict[str, set[str]] = {}
-    for index, package, name in _named(data.get("package", []), "package", refused):
+    for index, package, name in _named(data.get("package", []), "package", refused, uv):
         where = f"package[{index}]"
         dependents.setdefault(normalize(name), set())
         own = uv and _is_project_package(package, f"{where}.source", refused)
@@ -551,7 +555,7 @@ def _uv_dependencies(package: Mapping[str, Any], where: str, refused: list[str])
         for group, entries in _of(dict, package.get(section, {}), f"{where}.{section}", refused).items():
             arrays[f"{where}.{section}.{group}"] = entries
     for array, entries in arrays.items():
-        for _, _, name in _named(entries, array, refused):
+        for _, _, name in _named(entries, array, refused, uv=True):
             yield name
 
 
