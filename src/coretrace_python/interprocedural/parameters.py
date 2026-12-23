@@ -525,22 +525,22 @@ class _Project:
     def spellings(self, symbol: SymbolId) -> list[SymbolId]:
         """``symbol``, then what it names once each prefix a module-level import binds is
         replaced by what it imports, as long as that leads to another such prefix. A
-        name may be both imported and defined in its module, so every spelling counts."""
+        name may be both imported and defined in its module, so every spelling counts.
+        Each import is followed once: ``from .run import run`` binds ``app.run``, a module
+        too, to a name below it, which would otherwise grow for ever."""
 
         found = [symbol]
-        name = symbol.canonical_name
+        followed: set[str] = set()
         while True:
-            parts = name.split(".")
+            parts = found[-1].canonical_name.split(".")
             for end in range(len(parts), 1, -1):
-                target = self.aliases.get(".".join(parts[:end]))
-                if target is not None:
-                    name = ".".join([target, *parts[end:]])
+                bound = ".".join(parts[:end])
+                if bound in self.aliases and bound not in followed:
+                    followed.add(bound)
+                    found.append(SymbolId(".".join([self.aliases[bound], *parts[end:]])))
                     break
             else:
                 return found
-            if SymbolId(name) in found:
-                return found
-            found.append(SymbolId(name))
 
     def resolve(self, symbol: SymbolId) -> tuple[frozenset[_Key], frozenset[str], bool]:
         """The functions ``symbol`` may name, itself or by an attribute of theirs, and the
