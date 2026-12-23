@@ -41,6 +41,10 @@ _PEP_440 = re.compile(
     r"(-\d+|[-_.]?(post|rev|r)[-_.]?\d*)?([-_.]?dev[-_.]?\d*)?(\+[a-z\d]+([-_.][a-z\d]+)*)?\s*",
     re.ASCII | re.IGNORECASE,
 )
+# What follows a name in a requirement (PEP 508): a URL, or such clauses, whose versions the
+# tools have not always checked.
+_COMPARED = r"([=!<>~]=|[<>]|===)\s*[^\s,=!<>~][^\s,]*"
+_PEP_508 = re.compile(rf"(@.*|{_COMPARED}(,{_COMPARED})*)?")
 # The number a part of a version starts with: its first 640 digits, which Python converts
 # whatever limit it is given, are enough to order it among the versions a package has.
 _NUMBER = re.compile(r"0*(\d{1,640})")
@@ -524,12 +528,16 @@ def _pyproject_requirements(data: Mapping[str, Any], source: SourceFile, refused
     def declare(
         text: str, path: Pointer, where: str, value: object, optional: bool, written: str | None = None
     ) -> None:
-        """``written`` is what the file holds of ``text``, when it is not the same."""
+        """``text`` is a requirement (PEP 508), or what a Poetry constraint that the file
+        holds as ``written`` allows."""
 
         requirement = Requirement.parse(text, source.source_id, 1, optional)
         if requirement is None:
             refused.append(f"{where} names no package")
             return
+        if written is None and _PEP_508.fullmatch(requirement.specifier) is None:
+            refused.append(f"{where} must be a requirement")
+            requirement = replace(requirement, specifier="", pinned=None)
         place = positions.locate(path, value)
         location: Location = (
             SourceSpan(source.source_id, *place)
@@ -576,22 +584,30 @@ def _constraint(spec: object, where: str, refused: list[str]) -> str:
     it has none."""
 
     if isinstance(spec, dict):
-        spec, where = spec.get("version", ""), f"{where}.version"
-    return _translated(_of(str, spec, where, refused))
+        spec, where = spec.get("version", "*"), f"{where}.version"
+    specifier = _translated(_of(str, spec, where, refused))
+    if specifier is None:
+        refused.append(f"{where} must be a constraint")
+    return specifier or ""
 
 
-def _translated(constraint: str) -> str:
-    """Poetry's ``constraint`` as ``Requirement`` writes one. Poetry takes a version alone,
-    or after a single equals sign, for that version, a space for a comma, and one bar for
-    two; an older one takes an ``x`` for a star. A clause in no format, as a star is,
-    leaves any version."""
+def _translated(constraint: str) -> str | None:
+    """Poetry's ``constraint`` as ``Requirement`` writes one, or None when a clause gives no
+    version. Poetry takes a version alone, or after a single equals sign, for that version,
+    a space for a comma, and one bar for two; an older one takes an ``x`` for a star. A
+    clause in no format, as a star is, leaves any version."""
 
+    if re.search(r"[()]", constraint):  # which Poetry, unlike PEP 508, does not read
+        return None
     text = re.sub(r"([<>=!~^])\s+", r"\1", re.sub(r"\b[xX]\b", "*", constraint))
     alternatives: list[str] = []
     for alternative in re.split(r"\|\|?", text):
         # A space beside a hyphen separates nothing: ``1.0 - 2.0`` is no constraint.
-        clauses = [re.sub(r"^=?(?=[vV]?\d)", "==", clause) for clause in re.split(r"(?<!-)[\s,]+(?!-)", alternative)]
-        alternatives.append(",".join(filter(_CLAUSE.match, clauses)))
+        clauses = [clause for clause in re.split(r"(?<!-)[\s,]+(?!-)", alternative) if clause]
+        if not clauses or not all(re.search(r"[\d*]|^\W*dev$", clause) for clause in clauses):
+            return None
+        versions = [re.sub(r"^=?(?=[vV]?\d)", "==", clause) for clause in clauses]
+        alternatives.append(",".join(filter(_CLAUSE.match, versions)))
     return _any_of(alternatives)
 
 
