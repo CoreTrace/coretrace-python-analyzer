@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from coretrace_python import engine
+from coretrace_python.cli import EXIT_ERROR, main
 from coretrace_python.findings import Finding
 
 APPLICATION = "import subprocess\n\n\ndef run():\n    subprocess.run(input(), shell=True)\n"
@@ -202,6 +203,16 @@ def test_the_modules_beside_such_a_link_are_analysed(tmp_path: Path, name: str, 
     analysis = engine.analyze_project(tmp_path, [engine.BUNDLED_PLUGINS])
 
     assert ("command-injection", "app.py") in [(f.rule_id, Path(str(f.span.source_id)).name) for f in analysis.findings]
+
+
+@pytest.mark.parametrize("option", ["--check", "--emit-ir"])
+def test_such_a_link_given_to_the_command_is_an_error(
+    tmp_path: Path, option: str, link: Link, capsys: pytest.CaptureFixture[str]
+) -> None:
+    link(tmp_path / "linked.py")
+
+    assert main([str(tmp_path / "linked.py"), option]) == EXIT_ERROR
+    assert capsys.readouterr().err.startswith("error: ")
 
 
 # --------------------------------------------------------------------------- policy and advisories
