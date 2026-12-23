@@ -158,6 +158,9 @@
   the check also reads no longer stops it, for a dependency file, nor has it analysed as
   empty, for a module.
 - The note of a dependency file whose path holds a colon is placed on that file.
+- The text report writes what is not printable in a name or a value as an escape, `\ud800` or
+  `\n`. One character that no encoding writes, in a file name or a secret, stopped the report
+  of the whole project, and a line break in a key could write lines of its own.
 - A path given to the command that the system cannot follow is an error, with exit status 2.
 - The search for the package a module is in ends at the root of the file system: with an
   `__init__.py` there, as in a container whose project is at `/`, the check never ended.
