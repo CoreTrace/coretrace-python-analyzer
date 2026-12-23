@@ -524,12 +524,10 @@ def _pyproject_requirements(data: Mapping[str, Any], source: SourceFile, refused
 
 def _poetry_specifier(spec: object, where: str, refused: list[str]) -> str:
     """The versions Poetry's ``spec`` allows. An array holds a constraint for each of several
-    environments: any version."""
+    environments."""
 
     if isinstance(spec, list):
-        for index, each in enumerate(spec):
-            _constraint(each, f"{where}[{index}]", refused)
-        return ""
+        return _any_of([_constraint(each, f"{where}[{index}]", refused) for index, each in enumerate(spec)])
     return _constraint(spec, where, refused)
 
 
@@ -554,7 +552,13 @@ def _translated(constraint: str) -> str:
         # A space beside a hyphen separates nothing: ``1.0 - 2.0`` is no constraint.
         clauses = [re.sub(r"^=?(?=\d)", "==", clause) for clause in re.split(r"(?<!-)[\s,]+(?!-)", alternative)]
         alternatives.append(",".join(filter(_CLAUSE.match, clauses)))
-    return " || ".join(alternatives) if all(alternatives) else ""
+    return _any_of(alternatives)
+
+
+def _any_of(specifiers: list[str]) -> str:
+    """What allows the versions any of ``specifiers`` does; an empty one allows them all."""
+
+    return " || ".join(specifiers) if all(specifiers) else ""
 
 
 def _named(value: object, where: str, refused: list[str], uv: bool) -> Iterator[tuple[int, dict[str, Any], str]]:
