@@ -170,6 +170,12 @@
 - `--vex` no longer states `not_affected` beside a dependency file that could not be read in
   full: what it declares may require the package. The statement is `under_investigation`, and
   names the file.
+- The versions a Poetry constraint allows are those Poetry installs, so
+  `vulnerable-dependency` no longer reports a package for versions it excludes. A version
+  alone, `foo = "1.2.3"`, is that version of `foo`: it was read as a package named
+  `foo1-2-3`, whose vulnerabilities were missed and which the bill of materials listed.
+  `~1.2` allows the 1.2 releases only. Clauses may be separated by spaces, alternatives by
+  `|` or `||`, and an array allows what each of its constraints does.
 
 ## 0.25.0 (2026-11-01)
 
