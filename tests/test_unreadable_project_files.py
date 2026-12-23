@@ -220,3 +220,35 @@ def test_a_policy_given_that_is_not_there_is_reported(tmp_path: Path, name: str)
 
     (note,) = [f for f in analysis.findings if f.rule_id != "command-injection"]
     assert (note.rule_id, Path(str(note.span.source_id))) == ("syntax-error", tmp_path / name)
+
+
+@pytest.mark.parametrize("option", ["policy_file", "advisory_files"])
+def test_a_dependency_file_given_as_a_policy_or_as_advisories_is_reported_as_both(tmp_path: Path, option: str) -> None:
+    given = tmp_path / "pyproject.toml"
+    given.write_text("x = \n", encoding="utf-8")
+    (tmp_path / "app.py").write_text(APPLICATION, encoding="utf-8")
+
+    analysis = engine.analyze_project(
+        tmp_path, [engine.BUNDLED_PLUGINS], **{option: given if option == "policy_file" else [given]}
+    )
+
+    assert [(f.rule_id, Path(str(f.span.source_id)).name) for f in analysis.findings] == [
+        ("syntax-error", "pyproject.toml"),
+        ("syntax-error", "pyproject.toml"),
+        ("command-injection", "app.py"),
+    ]
+
+
+@pytest.mark.parametrize("option", ["policy_file", "advisory_files"])
+def test_a_module_given_as_a_policy_or_as_advisories_is_reported_and_analysed(tmp_path: Path, option: str) -> None:
+    given = tmp_path / "app.py"
+    given.write_text(APPLICATION, encoding="utf-8")
+
+    analysis = engine.analyze_project(
+        tmp_path, [engine.BUNDLED_PLUGINS], **{option: given if option == "policy_file" else [given]}
+    )
+
+    assert [(f.rule_id, Path(str(f.span.source_id)).name) for f in analysis.findings] == [
+        ("syntax-error", "app.py"),
+        ("command-injection", "app.py"),
+    ]
