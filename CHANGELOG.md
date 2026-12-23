@@ -178,6 +178,10 @@
   `|` or `||`, and an array allows what each of its constraints does.
 - So are the versions of any specifier: those in parentheses, `foo (>=1,<2)`, those `!=1.*`
   leaves, and those written with a leading `v` or an epoch.
+- A requirement of a requirements file is read to the end of its continued lines, and up to
+  its options, such as `--hash`: a range followed by a backslash or by an option allowed any
+  version. A line that installs from a URL or a path is no longer read as a package named
+  `https`, `git` or `file`: it is the package its `#egg=` names, if any.
 
 ## 0.25.0 (2026-11-01)
 
