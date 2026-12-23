@@ -223,3 +223,25 @@ def test_a_series_left_out_is_not_vulnerable() -> None:
 
     assert not requirement.may_match(">=1.2,<1.3")
     assert requirement.may_match(">=1.2,<1.3.1")
+
+
+@pytest.mark.parametrize(
+    ("specifier", "versions"),
+    [
+        ("==v1.2.3", "1.2.3"),
+        ("== V1.2.3", "1.2.3"),
+        (">=v3.0", "3.0 3.5 4.0"),
+        ("<v1.2,!=v1.0", "0.9 1.1.9"),
+        ("==v1.2.*", "1.2 1.2.2 1.2.3 1.2.4 1.2.9"),
+    ],
+)
+def test_a_version_may_start_with_a_v(specifier: str, versions: str) -> None:
+    assert allowed(declared("requirements.txt", f"foo{specifier}\n"), VERSIONS) == versions
+
+
+@pytest.mark.parametrize(
+    ("constraint", "versions"),
+    [("v1.2.3", "1.2.3"), ("=v1.2.3", "1.2.3"), ("^v1.2.3", "1.2.3 1.2.4 1.2.9 1.3 1.9"), ("~v1.2", "1.2 1.2.2 1.2.3 1.2.4 1.2.9"), ("v1.2.*", "1.2 1.2.2 1.2.3 1.2.4 1.2.9")],
+)
+def test_a_version_of_poetry_may_start_with_a_v(constraint: str, versions: str) -> None:
+    assert allowed(poetry(f"'{constraint}'"), VERSIONS) == versions
