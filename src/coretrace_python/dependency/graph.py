@@ -38,7 +38,7 @@ _LOCATION = re.compile(r"\s*([A-Za-z][A-Za-z0-9+.-]*:|[^\s@#=<>!~;,(]*[/\\]|[^\s
 _WHEEL = re.compile(r"([^-]+)-([^-]+)(-\d[^-]*)?(-[^-]+){3}\.whl")
 _EDITABLE = re.compile(r"(?:^|\s)(?:-e|--editable)[\s=]*(\S+)")
 _COMMENT = re.compile(r"(^|\s)#.*")
-_CLAUSE = re.compile(r"^(===|==|!=|<=|>=|~=|<|>|\^|~)\s*([vV]?[0-9][0-9A-Za-z.*+!-]*)$")
+_CLAUSE = re.compile(r"^(===|==|!=|<=|>=|~=|<|>|\^|~)\s*([vV]?[0-9][0-9A-Za-z.*+!_-]*)$")
 _NAME = re.compile(r"[a-z\d]([a-z\d._-]*[a-z\d])?", re.ASCII | re.IGNORECASE)
 # A version as PEP 440 defines it (appendix B): Poetry and uv read no other in a lock file.
 _PEP_440 = re.compile(
