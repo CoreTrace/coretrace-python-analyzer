@@ -143,6 +143,11 @@
   pins is checked beside those the others allow.
 - A requirement of a `pyproject.toml` written over several lines, as uv and Poetry read it,
   is no longer left out.
+- A dependency, policy or advisory file that Python cannot parse or decode, such as one
+  nested too deep or with an integer of more than 4300 digits, is reported as a
+  `syntax-error`, and a configuration file is left out of the search for secrets. Most of
+  them stopped the check of the whole project. A version of that many digits is compared as
+  any other.
 
 ## 0.25.0 (2026-11-01)
 
