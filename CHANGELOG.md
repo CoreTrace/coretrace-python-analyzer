@@ -185,6 +185,9 @@
 - So is a line that `-e` begins, which was passed over, and a wheel is the package its name
   gives, at its version. `foo==${VERSION}` allows any version of `foo`, and no longer counts
   as pinned: it was read as the version 0, which many advisories do not name.
+- With `require_pinned = true`, a URL that does not name its package is reported as an
+  `unpinned-dependency` after `-e` too. The message no longer quotes the URL, which may hold
+  a password.
 - When the versions two files allow have none in common, as `foo==1.0` in a
   `requirements.txt` beside foo 2.0 in a lock file, both count. The last file read decided
   alone, and withdrew the alert on the version another one installs.
