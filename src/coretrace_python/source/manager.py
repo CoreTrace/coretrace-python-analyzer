@@ -27,7 +27,7 @@ def import_names_for(path: Path, root: Path | None = None) -> tuple[ImportName, 
 
     parts = [] if path.name == "__init__.py" else [path.stem]
     directory = path.parent
-    while holds_file(directory / "__init__.py"):
+    while directory != directory.parent and holds_file(directory / "__init__.py"):
         parts.append(directory.name)
         directory = directory.parent
     script = ImportName(".".join(reversed(parts)) or path.stem, directory)
@@ -53,7 +53,7 @@ def _outermost_package(directory: Path, root: Path) -> Path | None:
             break
         directory = directory.parent
     if top == root:
-        while holds_file(top.parent / "__init__.py"):
+        while top != top.parent and holds_file(top.parent / "__init__.py"):
             top = top.parent
     return top
 
