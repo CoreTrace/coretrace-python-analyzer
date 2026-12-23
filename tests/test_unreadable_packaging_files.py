@@ -71,6 +71,13 @@ def test_a_link_that_cannot_be_followed_is_unreadable(tmp_path: Path, name: str)
 
 
 @pytest.mark.parametrize("name", VALID)
+def test_a_link_to_itself_is_unreadable(tmp_path: Path, name: str) -> None:
+    (tmp_path / name).symlink_to(tmp_path / name)
+
+    assert declared_entry_points(tmp_path) == ((), (name,))
+
+
+@pytest.mark.parametrize("name", VALID)
 def test_a_link_to_nothing_declares_nothing(tmp_path: Path, name: str) -> None:
     (tmp_path / name).symlink_to(tmp_path / "missing")
 
