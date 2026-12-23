@@ -353,7 +353,7 @@ sources and in configuration files.
 | `reachable-vulnerability` | A call in the project to an API the advisory affects, or a read of an entry point marked `read`. |
 | `exploitable-vulnerability` | Attacker-controlled data reaches such a call. Critical. |
 | `denied-dependency` | A package the policy denies. |
-| `unpinned-dependency` | A requirement without an exact pin when the policy requires pins. |
+| `unpinned-dependency` | A requirement without an exact pin, or a package that a requirements file installs from a URL that does not name it, when the policy requires pins. |
 
 ## Suppressing a finding
 
