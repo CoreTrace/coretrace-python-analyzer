@@ -434,14 +434,28 @@ def parse_dependencies(source: SourceFile) -> DependencyGraph:
 
 def _parse_requirements_txt(source: SourceFile) -> DependencyGraph:
     found: dict[str, Requirement] = {}
-    for number, line in enumerate(lines_of(source.text), start=1):
-        stripped = line.strip()
-        if not stripped or stripped.startswith(("#", "-")):
-            continue
-        requirement = Requirement.parse(stripped, source.source_id, number)
+    for number, line in _joined_lines(source.text):
+        # The options of a requirement, such as its hashes, follow it.
+        text = f" {line}".split(" -", 1)[0]
+        requirement = Requirement.parse(text, source.source_id, number)
         if requirement is not None:
             found[requirement.name] = requirement
     return DependencyGraph(found)
+
+
+def _joined_lines(text: str) -> Iterator[tuple[int, str]]:
+    """The lines of a requirements file as pip joins them, each with its number: one that
+    ends with a backslash goes on with the next, unless it is a comment."""
+
+    first, joined = 1, ""
+    for number, line in enumerate(lines_of(text), start=1):
+        first = first if joined else number
+        if line.endswith("\\") and not line.lstrip().startswith("#"):
+            joined += line.rstrip("\\")
+            continue
+        yield first, joined + line
+        joined = ""
+    yield first, joined
 
 
 # What a ``RecursionError`` of a parser says: its own text changes with the version of Python.
