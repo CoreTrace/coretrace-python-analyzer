@@ -8,6 +8,7 @@ Python converts. The check leaves such a file out and goes on.
 from __future__ import annotations
 
 import json
+import sys
 from collections.abc import Callable
 from pathlib import Path
 
@@ -68,6 +69,15 @@ def test_a_secret_is_found_in_a_nested_configuration_file(tmp_path: Path) -> Non
     (secret,) = check(tmp_path, {"config.json": '{"a": ' * 100 + f'"{TOKEN}"' + "}" * 100})
 
     assert (secret.rule_id, Path(str(secret.span.source_id)).name) == ("hardcoded-secret", "config.json")
+
+
+@pytest.mark.skipif(sys.version_info < (3, 12), reason="Python 3.11 does not parse the file")
+def test_the_secrets_beside_a_value_nested_too_deeply_are_found(tmp_path: Path) -> None:
+    deep = DEEP_JSON["objects"].replace(TOKEN, "x")
+
+    found = check(tmp_path, {"config.json": f'{{"token": "{TOKEN}", "deep": {deep}, "api": "{TOKEN}"}}'})
+
+    assert [(f.rule_id, f.span.pointer) for f in found] == [("hardcoded-secret", "/token"), ("hardcoded-secret", "/api")]
 
 
 # --------------------------------------------------------------------------- dependency files
