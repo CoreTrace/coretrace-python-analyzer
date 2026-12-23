@@ -29,7 +29,9 @@ class AbstractValue:
 
     @classmethod
     def of(cls, value: object) -> AbstractValue:
-        return cls(value, frozenset({type(value).__name__}))
+        # NaN equals nothing, itself included: held for a constant, no analysis would settle.
+        known = value == value  # noqa: PLR0124
+        return cls(value if known else TOP, frozenset({type(value).__name__}))
 
     @classmethod
     def unknown(cls, types: frozenset[str] | None = None) -> AbstractValue:
