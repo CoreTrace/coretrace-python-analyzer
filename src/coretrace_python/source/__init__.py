@@ -7,6 +7,7 @@ from coretrace_python.source.manager import (
     decode_text,
     holds_file,
     lines_of,
+    resolved,
 )
 from coretrace_python.source.model import (
     FileLocation,
@@ -30,5 +31,6 @@ __all__ = [
     "decode_text",
     "holds_file",
     "lines_of",
+    "resolved",
 ]
 

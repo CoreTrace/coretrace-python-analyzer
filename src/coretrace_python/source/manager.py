@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import errno
 import os
 import re
 import stat
@@ -66,14 +65,24 @@ def module_name_for(path: Path, root: Path | None = None) -> str:
 
 
 def holds_file(path: Path) -> bool:
-    """Whether ``path`` is a file, or a link the system cannot follow, as one into a
-    directory the user may not enter: reading it says why. ``Path.is_file`` raises on such
-    a link, or says no, according to the version of Python."""
+    """Whether ``path`` is a file, or a link the system cannot follow, as one to itself or
+    into a directory the user may not enter: reading it says why. One that leads nowhere is
+    no file. ``Path.is_file`` raises on such a link, or says no, according to the version of
+    Python."""
 
     try:
         return stat.S_ISREG(path.stat().st_mode)
-    except OSError as error:
-        return error.errno not in (errno.ENOENT, errno.ENOTDIR, errno.ELOOP)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError:
+        return True
+
+
+def resolved(path: str | Path) -> Path:
+    """``path`` with its links followed as far as they lead. Before Python 3.13,
+    ``Path.resolve`` raises a ``RuntimeError`` on a link to itself."""
+
+    return Path(os.path.realpath(path))
 
 
 def decode_text(data: bytes) -> str:
@@ -148,7 +157,7 @@ class SourceManager:
         (``import_names_for``); without a root, from the first directory without an
         ``__init__.py`` above it."""
 
-        resolved_path = Path(path).resolve()
+        resolved_path = resolved(path)
         source_id = SourceId(str(resolved_path))
         existing = self._sources.get(source_id)
         if existing is not None:

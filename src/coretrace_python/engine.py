@@ -136,6 +136,7 @@ from coretrace_python.source import (
     SourceSpan,
     decode_text,
     holds_file,
+    resolved,
 )
 from coretrace_python.taint import (
     EntryPoint,
@@ -484,8 +485,8 @@ def analyze_project(
     # read from (manifests, configuration, advisories, policy) must be named the same way,
     # or the reports and baselines would see it relative to the working directory (#206).
     root = root.resolve()
-    advisory_files = [path.resolve() for path in advisory_files]
-    policy_file = None if policy_file is None else policy_file.resolve()
+    advisory_files = [resolved(path) for path in advisory_files]
+    policy_file = None if policy_file is None else resolved(policy_file)
     sources = SourceManager()
     findings: list[Finding] = []
     dependencies = resolve_dependencies(root, sources)
@@ -810,7 +811,7 @@ def _located(path: Path, root: Path) -> str:
     """``path`` relative to ``root``, POSIX style, when it lies under it."""
 
     try:
-        return path.resolve().relative_to(root.resolve()).as_posix()
+        return resolved(path).relative_to(root.resolve()).as_posix()
     except ValueError:
         return str(path)
 
