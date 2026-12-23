@@ -57,24 +57,27 @@ GOOD = "[[package]]\nname = 'good'\nversion = '1.0'\n"
 REGISTRY = "source = {registry = 'https://pypi.org/simple'}\n"
 UV_GOOD = GOOD + REGISTRY
 # A lock file by what it holds in place of what its tool reads; the packages read, each in
-# the version it is locked at.
+# the version it is locked at, None where that is not known.
 LOCKS = {
     "packages that are a string": ("package = 'good'\n", "package must be an array", {}),
     "packages that are a table": ("[package]\nname = 'good'\n", "package must be an array", {}),
     "a package that is a string": ("package = ['foo', {name = 'good', version = '1.0', source = {registry = 'x'}}]\n", "package[0] must be a table", {"good": "1.0"}),
     "a package without a name": ("[[package]]\nversion = '1.0'\n" + REGISTRY + UV_GOOD, "package[0].name must be a string", {"good": "1.0"}),
     "a name that is a number": ("[[package]]\nname = 1\n" + REGISTRY + UV_GOOD, "package[0].name must be a string", {"good": "1.0"}),
-    "a version that is a number": ("[[package]]\nname = 'foo'\nversion = 1\n" + REGISTRY + UV_GOOD, "package[0].version must be a string", {"good": "1.0"}),
+    "a package without a version": ("[[package]]\nname = 'foo'\n" + REGISTRY + UV_GOOD, "package[0].version must be a version", {"foo": None, "good": "1.0"}),
+    "a version that is a number": ("[[package]]\nname = 'foo'\nversion = 1\n" + REGISTRY + UV_GOOD, "package[0].version must be a version", {"foo": None, "good": "1.0"}),
     "a source that is a string": (GOOD + "source = '.'\n", "package[0].source must be a table", {"good": "1.0"}),
 }
 POETRY_LOCKS = {
     **LOCKS,
     "dependencies that are a string": (GOOD + "dependencies = 'foo'\n", "package[0].dependencies must be a table", {"good": "1.0"}),
     "the dependencies of uv": (GOOD + "dependencies = [{name = 'foo'}]\n", "package[0].dependencies must be a table", {"good": "1.0"}),
+    "a package from git without a version": ("[[package]]\nname = 'foo'\nsource = {type = 'git'}\n" + GOOD, "package[0].version must be a version", {"foo": None, "good": "1.0"}),
 }
 UV_LOCKS = {
     **LOCKS,
     "a package without a source": (GOOD, "package[0].source must be a table", {"good": "1.0"}),
+    "a package without a source or a version": ("[[package]]\nname = 'foo'\n" + UV_GOOD, "package[0].source must be a table", {"foo": None, "good": "1.0"}),
     "dependencies that are a string": (UV_GOOD + "dependencies = 'foo'\n", "package[0].dependencies must be an array", {"good": "1.0"}),
     "the dependencies of Poetry": (UV_GOOD + "dependencies = {foo = '>=1'}\n", "package[0].dependencies must be an array", {"good": "1.0"}),
     "dependencies that are an array of strings": (UV_GOOD + "dependencies = ['foo']\n", "package[0].dependencies[0] must be a table", {"good": "1.0"}),
@@ -118,6 +121,23 @@ def test_what_a_package_requires_is_read_beside_what_uv_refuses() -> None:
 
     assert graph.errors == ("uv.lock: package[0].source.virtual must be a string",)
     assert [graph.required_by(package) for package in ("foo", "good", "extra")] == [frozenset(), {"foo"}, {"foo"}]
+
+
+@pytest.mark.parametrize("name", ["poetry.lock", "uv.lock"])
+@pytest.mark.parametrize("version", ["1.0", " 1.0 ", "V1.0", "1!1.0", "1.0a1", "1.0-Beta.2", "1.0pre", "1.0RC1", "1.0_c.1", "1.0-1", "1.0r2", "1.0-rev3", "1.0.post1.dev2", "1.0+local.1"])
+def test_a_package_is_locked_at_any_version_pep_440_defines(name: str, version: str) -> None:
+    graph = read(name, f"[[package]]\nname = 'good'\nversion = '{version}'\n{REGISTRY}")
+
+    assert (graph.errors, [r.locked for r in graph.requirements]) == ((), [version])
+
+
+@pytest.mark.parametrize("name", ["poetry.lock", "uv.lock"])
+@pytest.mark.parametrize("version", ["", " ", "one", "1.0 beta", "1..2", "1.0.*", "==1.0", "1.0+", "1.0-", "\u0661.0"])
+def test_a_package_locked_at_another_is_reported_and_may_be_at_any(name: str, version: str) -> None:
+    graph = read(name, f"[[package]]\nname = 'good'\nversion = '{version}'\n{REGISTRY}")
+
+    assert graph.errors == (f"{name}: package[0].version must be a version",)
+    assert [(r.name, r.specifier, r.pinned, r.locked) for r in graph.requirements] == [("good", "", None, None)]
 
 
 # Poetry reads neither key, whatever it holds.
@@ -183,7 +203,14 @@ def test_a_pyproject_without_dependencies_declares_none(text: str) -> None:
     assert (graph.names, graph.errors) == ((), ())
 
 
-def test_a_lock_of_uv_may_leave_out_the_version_of_a_package() -> None:
+@pytest.mark.parametrize("source", ["git", "url", "path", "directory", "editable", "virtual"])
+def test_a_lock_of_uv_may_leave_out_the_version_of_a_package_no_index_gives(source: str) -> None:
+    graph = read("uv.lock", f"[[package]]\nname = 'foo'\nsource = {{{source} = 'x'}}\n\n" + UV_GOOD)
+
+    assert (graph.names, graph.errors) == (("good",), ())
+
+
+def test_a_lock_of_uv_may_leave_out_the_version_of_the_project() -> None:
     graph = read(
         "uv.lock",
         "[[package]]\nname = 'app'\nsource = { editable = '.' }\ndependencies = [{ name = 'good' }]\n\n"
@@ -282,6 +309,14 @@ def test_the_version_a_refused_file_pins_stays_beside_what_the_others_require(
 )
 def test_the_version_a_refused_file_pins_adds_nothing_the_others_exclude(tmp_path: Path, files: dict[str, str]) -> None:
     assert vulnerable(tmp_path, files) == []
+
+
+@pytest.mark.parametrize("name", ["poetry.lock", "uv.lock"])
+@pytest.mark.parametrize("version", ["", "version = 2\n", "version = 'two'\n"], ids=["none", "a number", "a word"])
+def test_a_package_locked_at_no_known_version_may_be_at_a_vulnerable_one(tmp_path: Path, name: str, version: str) -> None:
+    found = vulnerable(tmp_path, {name: f"[[package]]\nname = 'good'\n{version}{REGISTRY}"})
+
+    assert found == [(name, "X-1: good <2 is allowed by good: A flaw.")]
 
 
 def test_a_bill_of_materials_gives_no_version_to_a_package_two_files_pin_apart(tmp_path: Path) -> None:

@@ -27,6 +27,12 @@ from coretrace_python.source.positions import Pointer, TomlPositions, file_locat
 
 _REQUIREMENT = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(\[[^\]]*\])?\s*(.*)$")
 _CLAUSE = re.compile(r"^(===|==|!=|<=|>=|~=|<|>|\^)\s*([0-9][0-9A-Za-z.*+!-]*)$")
+# A version as PEP 440 defines it (appendix B): Poetry and uv read no other in a lock file.
+_PEP_440 = re.compile(
+    r"\s*v?(\d+!)?\d+(\.\d+)*([-_.]?(alpha|a|beta|b|preview|pre|c|rc)[-_.]?\d*)?"
+    r"(-\d+|[-_.]?(post|rev|r)[-_.]?\d*)?([-_.]?dev[-_.]?\d*)?(\+[a-z\d]+([-_.][a-z\d]+)*)?\s*",
+    re.ASCII | re.IGNORECASE,
+)
 # The number a part of a version starts with: its first 640 digits, which Python converts
 # whatever limit it is given, are enough to order it among the versions a package has.
 _NUMBER = re.compile(r"0*(\d{1,640})")
@@ -491,15 +497,19 @@ def _lock_requirements(
     data: Mapping[str, Any], source: SourceFile, refused: list[str], uv: bool
 ) -> list[Requirement]:
     """The packages a lock file pins, each located at the ``name`` of its own
-    ``[[package]]`` entry, which the position component checks."""
+    ``[[package]]`` entry, which the position component checks. One whose version its tool
+    refuses may be at any."""
 
     found: list[Requirement] = []
     positions = TomlPositions(source.text)
     for index, package, name in _named(data.get("package", []), "package", refused):
-        _of(dict, package.get("source", None if uv else {}), f"package[{index}].source", refused)
-        version = _of(str, package.get("version", ""), f"package[{index}].version", refused)
-        if not version:  # uv leaves out a version that code of the project gives
-            continue
+        origin = _of(dict, package.get("source", None if uv else {}), f"package[{index}].source", refused)
+        version = package.get("version")
+        if uv and version is None and origin and "registry" not in origin:
+            continue  # uv may leave out the version of a package that no index gives
+        if not isinstance(version, str) or _PEP_440.fullmatch(version) is None:
+            refused.append(f"package[{index}].version must be a version")
+            version = None
         path = ("package", index, "name")
         place = positions.locate(path, name)
         location: Location = (
@@ -507,9 +517,8 @@ def _lock_requirements(
             if place is not None
             else file_location(source.source_id, path, name)
         )
-        found.append(
-            Requirement(normalize(name), "", location, Version.parse(version), locked=version)
-        )
+        pinned = None if version is None else Version.parse(version)
+        found.append(Requirement(normalize(name), "", location, pinned, locked=version))
     return found
 
 
