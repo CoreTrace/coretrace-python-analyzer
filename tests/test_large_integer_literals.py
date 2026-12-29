@@ -118,6 +118,41 @@ def test_the_interval_of_a_literal_that_is_no_float_runs_between_the_floats_arou
     assert negative == Interval(-positive.high, -positive.low)
 
 
+@pytest.mark.parametrize(
+    "expression",
+    [
+        f"{2**53} + 1",
+        f"-{2**53} - 1",
+        "94906267 * 94906267",
+        "94906267 * -94906267",
+        f"{int(FLOAT_MAX)} + 1",
+        f"-{int(FLOAT_MAX)} - 1",
+        "0.1 + 0.2",
+        "1e-200 * 1e-200",
+        "1e200 * 1e200",
+    ],
+    ids=["sum", "difference", "square", "negative", "max+1", "-max-1", "decimals", "underflow", "overflow"],
+)
+def test_the_interval_of_a_result_that_floats_round_holds_it(expression: str) -> None:
+    (found,) = ranges_at_sink(f"def f():\n    os.system({expression})\n")
+
+    assert found is not None
+    assert found.low <= eval(expression) <= found.high
+    assert math.nextafter(found.low, INF) == found.high
+
+
+@pytest.mark.parametrize("expression", ["0.5 + 0.25", f"{2**53} * 4", f"{int(FLOAT_MAX)} - {int(FLOAT_MAX)}"])
+def test_the_interval_of_a_result_that_is_a_float_is_a_point(expression: str) -> None:
+    (found,) = ranges_at_sink(f"def f():\n    os.system({expression})\n")
+
+    assert found == Interval(eval(expression), eval(expression))
+
+
+@pytest.mark.parametrize("expression", ["1e999 + int(x)", "int(x) - 1e999"])
+def test_an_infinite_literal_and_an_unbounded_number_give_an_unbounded_number(expression: str) -> None:
+    assert ranges_at_sink(f"def f(x):\n    os.system({expression})\n") == [Interval(-INF, INF)]
+
+
 def test_a_value_computed_from_such_a_literal_cannot_inject() -> None:
     manager = manager_for(f"def f():\n    n = int(input()) * {BEYOND_FLOATS}\n    os.system('sleep ' + str(n))\n")
 
