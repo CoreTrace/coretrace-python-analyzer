@@ -10,7 +10,7 @@ needs, since a number cannot carry an injection.
 
 from __future__ import annotations
 
-import sys
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -90,16 +90,20 @@ def _times(a: float, b: float) -> float:
     return 0.0 if a == 0 or b == 0 else a * b
 
 
-def _constant(value: float) -> Interval:
-    """The interval of one numeric constant. An ``int`` beyond the float range, such as a
-    Diffie-Hellman prime, has no float: it saturates to the unbounded side of its sign, so
-    it stays proven numeric instead of stopping the analysis."""
+def _around(value: float) -> Interval:
+    """The narrowest interval between floats that holds ``value``: a point when it is one.
+    Most integers above 2**53 are none, and rounding would leave them outside. One beyond
+    the float range, such as a Diffie-Hellman prime, runs to infinity on the side of its
+    sign: it stays proven numeric instead of stopping the analysis."""
 
     try:
-        bound = float(value)
+        nearest = float(value)
     except OverflowError:
-        return Interval(sys.float_info.max, INF) if value > 0 else Interval(-INF, -sys.float_info.max)
-    return Interval(bound, bound)
+        nearest = INF if value > 0 else -INF
+    return Interval(
+        nearest if nearest <= value else math.nextafter(nearest, -INF),
+        nearest if nearest >= value else math.nextafter(nearest, INF),
+    )
 
 
 class RangeFacts:
@@ -191,7 +195,7 @@ class _RangeProblem(DataflowProblem[State]):
         if isinstance(instruction, Constant):
             value = instruction.value
             if isinstance(value, bool | int | float) and value == value:  # noqa: PLR0124 - NaN
-                return _constant(value)
+                return _around(value)
             return None
         if isinstance(instruction, BinaryOp):
             left, right = state.get(instruction.left), state.get(instruction.right)
