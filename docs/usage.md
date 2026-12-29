@@ -131,12 +131,50 @@ passes one. That needs every call to be known, which `--analysis-world` declares
 
 Even in a closed world, the calls of a function stay unknown, and its findings stay
 reported, when it is a method, a lambda, decorated, redefined, never called, handed on
-(passed, returned, stored, read in a default value or a decorator), when its module is
-handed on, star-imported or reads its own namespace (`globals()`), when the project runs
-text or imports a computed name (`eval`, `importlib.import_module(name)`), or when a file
-of the project cannot be analysed. Declaring a library closed may withdraw findings that
-a caller outside it could make true. The world is not part of the cache key: switching it
-analyses no module again.
+(passed, returned, stored, read in a default value or a decorator), when its module or one
+that imports it by name is handed on, when its module is star-imported or reads its own
+namespace (`globals()`), when the project runs text or imports a computed name (`eval`,
+`importlib.import_module(name)`), or when a file of the project cannot be analysed.
+Declaring a library closed may withdraw findings that a caller outside it could make true.
+The world is not part of the cache key: switching it analyses no module again.
+
+The entry points are those of the `pyproject.toml` and the `setup.cfg` in the directory
+given to `--check`, each section in the format the packaging tools give it:
+
+| Section | An entry |
+|---|---|
+| `[project.scripts]`, `[project.gui-scripts]`, `[project.entry-points.<group>]`, `[tool.poetry.plugins.<group>]`, `[tool.flit.scripts]`, `[tool.flit.entrypoints.<group>]` | A string: `"module:object"`, or `"module"` alone, with `[extras]` after it or not. |
+| `[tool.poetry.scripts]` | The same string, `{ callable = "module:object" }` or `{ reference = "module:object", type = "console" }`, with `extras` or not. |
+| `[build-system]` | The same string, as the `build-backend` of a project that builds itself (`backend-path`): pip calls the functions of that module. |
+| `[options.entry_points]` in `setup.cfg` | `name = module:object`, the object written as above, one a line, or separated by commas on a single line. |
+| `[entry_points]` in `setup.cfg`, for pbr | The same, one a line. |
+
+Each file is read in full or not at all. One that is not counts as a file that cannot be
+analysed, whatever else it declares: it may name any function. That is so when an entry has
+no format above, such as `other = {}`, when its name holds an equals sign, by which it would
+declare another, when a group of `setup.cfg` holds a percent sign, as an interpolation does
+(`%(name)s`), and when the file declares entry points or script files where the analyzer does
+not read them: `scripts`, `gui-scripts` or `entry-points` among the `dynamic` fields,
+`entry_points` in the `[options]` of `setup.cfg`, or the script files of setuptools,
+hatchling (in `hatch.toml` too), pdm, uv, Poetry (`type = "file"`) and pbr. An
+entry point the analyzer does not find in the project leaves every call unknown too: it may
+be a function it knows by another name, as in a package without an `__init__.py`, or lie in a
+file it does not read.
+
+Nothing else outside the project's Python files is looked at. Keep the open world when one
+of these calls the project:
+
+- the packaging of a directory above the one given to `--check` or below it: a run on
+  `src/` alone does not see the `pyproject.toml` beside it;
+- a Python file in a directory the analyzer skips, such as `.github`, `build` or `dist`;
+- a module that is not a `.py` file, such as one of Cython, a script without the extension,
+  installed as a data file or not, or a notebook;
+- a task runner, a Makefile, or the configuration of a server or of a tool, such as
+  `gunicorn "app:create()"` or a local plugin of flake8;
+- the build, when code it runs adds entry points or script files: a hook of hatchling, pdm
+  or pbr, a command class of setuptools, or a `setup.py` in which they are not each a string
+  `"name = module:object"`, the name made of letters, digits, `_`, `.` and `-`, the object of
+  names that start with an unaccented letter or `_`.
 
 ## Rules
 

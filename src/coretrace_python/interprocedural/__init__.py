@@ -15,6 +15,7 @@ from coretrace_python.interprocedural.callgraph import (
     Target,
     UnknownTarget,
 )
+from coretrace_python.interprocedural.entrypoints import declared_entry_points
 from coretrace_python.interprocedural.modulegraph import (
     ModuleGraph,
     build_module_graph,
@@ -37,7 +38,6 @@ from coretrace_python.interprocedural.parameters import (
     Passed,
     PassedArguments,
     UnknownArgument,
-    declared_entry_points,
     parameter_facts,
 )
 from coretrace_python.interprocedural.summaries import (

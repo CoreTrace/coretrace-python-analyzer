@@ -25,13 +25,10 @@ the whole program, its entry points aside.
 
 from __future__ import annotations
 
-import configparser
 import re
-import tomllib
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum
-from pathlib import Path
 from typing import ClassVar
 
 from coretrace_python.abstract.strings import ModuleStringsAnalysis
@@ -469,44 +466,6 @@ class ModuleCalls:
     arguments: CallArguments
 
 
-def declared_entry_points(root: Path) -> tuple[tuple[SymbolId, ...], tuple[str, ...]]:
-    """The objects the packaging at ``root`` declares as entry points, which the
-    interpreter or a host application calls (``pyproject.toml``: ``[project.scripts]``,
-    ``[project.gui-scripts]``, ``[project.entry-points]``, Poetry's ``scripts`` and
-    ``plugins``; ``setup.cfg``: ``[options.entry_points]``), and the packaging files that
-    could not be read, which may declare any."""
-
-    declared: list[str] = []
-    unreadable: list[str] = []
-    pyproject = root / "pyproject.toml"
-    if pyproject.is_file():
-        try:
-            data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
-        except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
-            unreadable.append("pyproject.toml")
-        else:
-            project = data.get("project", {})
-            poetry = data.get("tool", {}).get("poetry", {})
-            tables = [project.get("scripts", {}), project.get("gui-scripts", {}), poetry.get("scripts", {})]
-            tables += [*project.get("entry-points", {}).values(), *poetry.get("plugins", {}).values()]
-            for table in tables:
-                for value in table.values() if isinstance(table, dict) else ():
-                    declared.append(value.get("callable", "") if isinstance(value, dict) else str(value))
-    setup = root / "setup.cfg"
-    if setup.is_file():
-        parser = configparser.ConfigParser()
-        try:
-            parser.read_string(setup.read_text(encoding="utf-8"))
-        except (OSError, UnicodeDecodeError, configparser.Error):
-            unreadable.append("setup.cfg")
-        else:
-            if parser.has_section("options.entry_points"):
-                for value in parser["options.entry_points"].values():
-                    declared.extend(line for line in value.splitlines() if line.strip())
-    named = (_named(value) for value in declared)
-    return tuple(sorted({symbol for symbol in named if symbol is not None}, key=str)), tuple(unreadable)
-
-
 # More constants than this make a parameter a constant of unrecorded value.
 MAX_PARAMETER_VALUES = 16
 
@@ -566,37 +525,63 @@ class _Project:
     def spellings(self, symbol: SymbolId) -> list[SymbolId]:
         """``symbol``, then what it names once each prefix a module-level import binds is
         replaced by what it imports, as long as that leads to another such prefix. A
-        name may be both imported and defined in its module, so every spelling counts."""
+        name may be both imported and defined in its module, so every spelling counts.
+        Each import is followed once: ``from .run import run`` binds ``app.run``, a module
+        too, to a name below it, which would otherwise grow for ever."""
 
         found = [symbol]
-        name = symbol.canonical_name
+        followed: set[str] = set()
         while True:
-            parts = name.split(".")
+            parts = found[-1].canonical_name.split(".")
             for end in range(len(parts), 1, -1):
-                target = self.aliases.get(".".join(parts[:end]))
-                if target is not None:
-                    name = ".".join([target, *parts[end:]])
+                bound = ".".join(parts[:end])
+                if bound in self.aliases and bound not in followed:
+                    followed.add(bound)
+                    found.append(SymbolId(".".join([self.aliases[bound], *parts[end:]])))
                     break
             else:
                 return found
-            if SymbolId(name) in found:
-                return found
-            found.append(SymbolId(name))
 
     def resolve(self, symbol: SymbolId) -> tuple[frozenset[_Key], frozenset[str], bool]:
-        """The functions and the modules ``symbol`` may name, and whether it lies in the
-        project while naming neither, so that it may name any function of its name."""
+        """The functions ``symbol`` may name, itself or by an attribute of theirs, and the
+        modules, and whether it lies in the project while naming neither, so that it may
+        name any function of its name."""
 
         functions: set[_Key] = set()
         modules: set[str] = set()
         for spelling in self.spellings(symbol):
-            functions |= self.symbols.get(spelling, set())
+            parts = spelling.canonical_name.split(".")
+            for end in range(2, len(parts) + 1):
+                functions |= self.symbols.get(SymbolId(".".join(parts[:end])), set())
             modules |= self.module_symbols.get(spelling, set())
         if functions or modules:
             return frozenset(functions), frozenset(modules), False
+        return frozenset(), frozenset(), self._module_part(symbol) is not None
+
+    def _module_part(self, symbol: SymbolId) -> tuple[SymbolId, str] | None:
+        """The longest name of a module ``symbol`` lies in, its imports followed, and the
+        name it goes on with there."""
+
         parts = self.spellings(symbol)[-1].canonical_name.split(".")
-        inside = any(SymbolId(".".join(parts[:end])) in self.module_symbols for end in range(2, len(parts)))
-        return frozenset(), frozenset(), inside
+        for end in range(len(parts) - 1, 1, -1):
+            module = SymbolId(".".join(parts[:end]))
+            if module in self.module_symbols:
+                return module, parts[end]
+        return None
+
+    def holds(self, symbol: SymbolId) -> bool:
+        """Whether ``symbol`` names something of the project: a function, a module, or
+        what lies in a name its module binds itself. A name the module does not bind, or
+        imports from where nothing is known, may be in a file the engine did not read."""
+
+        functions, modules, _ = self.resolve(symbol)
+        if functions or modules:
+            return True
+        part = self._module_part(symbol)
+        if part is None:
+            return False
+        bindings = [self.modules[module].scopes.module_scope.bindings.get(part[1]) for module in self.module_symbols[part[0]]]
+        return all(binding is not None and binding.kind is not BindingKind.IMPORT for binding in bindings)
 
     def submodules(self, modules: Iterable[str]) -> set[str]:
         """``modules`` and every module below one of them, by the names they are known by."""
@@ -644,9 +629,12 @@ def parameter_facts(
     """The facts of the parameters of every function of ``modules``, the analysed
     modules of a project by their engine names. ``unanalysed`` are the project files the
     engine could not analyse, which may call anything; ``entry_points`` the functions
-    and modules the packaging of the project names."""
+    and modules the packaging of the project names. One that names nothing here may be a
+    function the engine knows by another name, so it may be any of them."""
 
     project = _Project(modules)
+    entry_points = sorted(entry_points, key=str)
+    lost = [symbol for symbol in entry_points if not project.holds(symbol)]
     reasons: dict[_Key, str] = {}
 
     def unknown(keys: Iterable[_Key], reason: str) -> None:
@@ -668,6 +656,8 @@ def parameter_facts(
             unknown([key], "open world: code outside the project may call it")
         elif parent.kind is ScopeKind.MODULE and unanalysed:
             unknown([key], f"{unanalysed[0]} could not be analysed")
+        elif parent.kind is ScopeKind.MODULE and lost:
+            unknown([key], f"the entry point {lost[0]} names nothing known")
     for module in sorted(modules):
         calls = modules[module]
         if calls.arguments.dynamic:
@@ -684,11 +674,15 @@ def parameter_facts(
         if named and not inspected:
             reached = project.submodules(named)
             unknown(sorted(key for key in project.functions if key[0] in reached), f"its module is handed on in {module}")
+            for each in sorted(reached):
+                imported = modules[each].imports.bindings(modules[each].scopes.module_scope.id)
+                for bound in sorted(imported.values(), key=str):
+                    referenced(bound, each, inspected=True, label=f"imported by {each}, which is handed on in {module}")
         if inside:
             last = symbol.canonical_name.rpartition(".")[2]
             unknown(sorted(project.by_name.get(last, ())), f"an unresolved reference in {module} may name it")
 
-    for symbol in sorted(entry_points, key=str):
+    for symbol in entry_points:
         referenced(symbol, "the packaging", inspected=False, label="named by an entry point of the package")
     for module in sorted(modules):
         calls = modules[module]
