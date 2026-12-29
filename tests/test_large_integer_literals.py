@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import math
 import sys
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -210,7 +211,12 @@ def test_a_random_value_stored_under_an_integer_python_does_not_write_is_not_nam
     assert [(finding.rule_id, finding.span.start_line) for finding in findings] == [("weak-random", 6)]
 
 
-def test_the_ir_writes_in_hexadecimal_an_integer_python_does_not_write_in_decimal(tmp_path: Path, capsys) -> None:
+def test_the_ir_writes_in_hexadecimal_an_integer_python_does_not_write_in_decimal(
+    tmp_path: Path, capsys, request: pytest.FixtureRequest
+) -> None:
+    # The limit may be raised or lifted for the interpreter that runs the tests.
+    request.addfinalizer(partial(sys.set_int_max_str_digits, sys.get_int_max_str_digits()))
+    sys.set_int_max_str_digits(sys.int_info.default_max_str_digits)
     primes = tmp_path / "primes.py"
     primes.write_text(f"def f():\n    return {UNWRITABLE}, 0xFF\n", encoding="utf-8")
 
