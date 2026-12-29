@@ -5,6 +5,7 @@ analysis goes on, and they stay numeric constants."""
 from __future__ import annotations
 
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -101,6 +102,20 @@ def test_a_literal_beyond_the_float_range_saturates_to_an_unbounded_side() -> No
 
     assert positive == Interval(FLOAT_MAX, INF)
     assert negative == Interval(-INF, -FLOAT_MAX)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [2**53 + 1, 2**53 + 3, 10**23, int(FLOAT_MAX) + 1, 2**1024 - 1],
+    ids=["2**53+1", "2**53+3", "10**23", "max+1", "2**1024-1"],
+)
+def test_the_interval_of_a_literal_that_is_no_float_runs_between_the_floats_around_it(value: int) -> None:
+    positive, negative = ranges_at_sink(f"def f():\n    os.system({value}, -{value})\n")
+
+    assert positive is not None
+    assert positive.low < value < positive.high
+    assert math.nextafter(positive.low, INF) == positive.high
+    assert negative == Interval(-positive.high, -positive.low)
 
 
 def test_a_value_computed_from_such_a_literal_cannot_inject() -> None:
