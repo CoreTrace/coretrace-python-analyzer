@@ -41,6 +41,16 @@ DEEP_TOML = {
 }
 
 
+@pytest.fixture(autouse=True)
+def default_digit_limit() -> Iterator[None]:
+    """The limit may be raised or lifted for the interpreter that runs the tests."""
+
+    configured = sys.get_int_max_str_digits()
+    sys.set_int_max_str_digits(sys.int_info.default_max_str_digits)
+    yield
+    sys.set_int_max_str_digits(configured)
+
+
 def check(root: Path, files: dict[str, str]) -> list[Finding]:
     """What a check of ``files`` finds in them. The application beside them must be
     analysed whatever they hold."""
