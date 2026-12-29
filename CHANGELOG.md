@@ -105,6 +105,10 @@
 - A loop that computes what is not a number from literals, such as `1e999 % 2.0`, no longer
   makes the analysis run for ever. The constant propagation held the result for a constant,
   and it differs from itself.
+- Plugin API: the interval that `RangeAnalysis` gives a number holds it, whatever its size.
+  The bounds are floats, and an integer above 2**53, or the sum or product of two numbers,
+  was rounded to the nearest one: the interval of `2**53 + 1` left it out. No finding
+  changes.
 - The analyzer establishes, for each parameter of a project, the constants every call
   passes, through keywords, defaults, callers' own parameters and recursion, once every
   module is analysed. `--analysis-world` (`analyze_project(world=...)`) says who may call
