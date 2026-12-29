@@ -154,6 +154,20 @@ def test_an_infinite_literal_and_an_unbounded_number_give_an_unbounded_number(ex
     assert ranges_at_sink(f"def f(x):\n    os.system({expression})\n") == [Interval(-INF, INF)]
 
 
+@pytest.mark.parametrize(
+    ("expression", "expected"),
+    [
+        ("len(x) - 3", Interval(-3, INF)),
+        ("3 - len(x)", Interval(-INF, 3)),
+        ("0 * int(x)", Interval(0, 0)),
+        (f"-{int(FLOAT_MAX)} - {int(FLOAT_MAX)}", Interval(-INF, -FLOAT_MAX)),
+    ],
+    ids=["minus-a-number", "minus-a-length", "times-zero", "below-the-floats"],
+)
+def test_a_difference_and_a_product_are_unbounded_on_the_right_side(expression: str, expected: Interval) -> None:
+    assert ranges_at_sink(f"def f(x):\n    os.system({expression})\n") == [expected]
+
+
 def test_a_value_computed_from_such_a_literal_cannot_inject() -> None:
     manager = manager_for(f"def f():\n    n = int(input()) * {BEYOND_FLOATS}\n    os.system('sleep ' + str(n))\n")
 
