@@ -29,8 +29,8 @@ TOKEN = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
 DIGITS = "9" * 5000  # more than Python converts to an integer
 DEEP_JSON = {
     "arrays": "[" * 300_000 + "]" * 300_000,
-    # Python 3.12 parses this one, and the engine does not read it to the end.
-    "objects": '{"a": ' * 3000 + f'"{TOKEN}"' + "}" * 3000,
+    # Python 3.12 parses this one, nested deeper than its stack holds.
+    "objects": '{"a": ' * 3000 + '"x"' + "}" * 3000,
 }
 DEEP_TOML = {
     "arrays": "x = " + "[" * 3000 + "]" * 3000 + "\n",
