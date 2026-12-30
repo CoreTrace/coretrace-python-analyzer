@@ -118,14 +118,18 @@ def _alternatives(specifier: str) -> list[str]:
     return [a for a in specifier.split("||") if a.strip()] or [""]
 
 
-def _lower_bounds(specifier: str) -> list[Version]:
-    bounds: list[Version] = []
-    for alternative in _alternatives(specifier):
-        for clause in [c.strip() for c in alternative.split(",") if c.strip()]:
-            match = _CLAUSE.match(clause)
-            if match is not None and match.group(1) in (">=", ">", "~=", "^", "==", "==="):
-                bounds.append(Version.parse(match.group(2)))
-    return bounds
+def _to_try(*specifiers: str) -> set[Version]:
+    """Zero, each version ``specifiers`` name and the releases right after it. If all of
+    them allow some version, they all allow one of these: a range starts at a version
+    named or, when it leaves it out, right after it. A release is taken to have as many
+    numbers as the longest version named, and three at least: nothing comes between 1.4.2
+    and 1.4.3."""
+
+    clauses = [_CLAUSE.match(c.strip()) for s in specifiers for a in _alternatives(s) for c in a.split(",")]
+    named = {Version((0,)), *(Version.parse(clause.group(2)) for clause in clauses if clause is not None)}
+    length = max(3, *(len(version.parts) for version in named))
+    ends = [parts for version in named for parts in (version.parts, version.padded(length))]
+    return named | {Version((*parts[:-1], parts[-1] + 1)) for parts in ends}
 
 
 @dataclass(frozen=True)
@@ -159,8 +163,7 @@ class Requirement:
 
         if self.pinned is not None:
             return self.pinned.satisfies(vulnerable)
-        candidates = [Version((0,)), *_lower_bounds(self.specifier), *_lower_bounds(vulnerable)]
-        return any(v.satisfies(self.specifier) and v.satisfies(vulnerable) for v in candidates)
+        return any(v.satisfies(self.specifier) and v.satisfies(vulnerable) for v in _to_try(self.specifier, vulnerable))
 
     def beside(self, refused: Requirement) -> Requirement:
         """This requirement, or the version ``refused`` pins in a file its tools refuse:
