@@ -579,10 +579,13 @@ def _of(kind: type[_Kind], value: object, where: str, refused: list[str]) -> _Ki
 def _pyproject_requirements(data: Mapping[str, Any], source: SourceFile, refused: list[str]) -> list[Requirement]:
     """The requirements ``pyproject.toml`` declares (PEP 621 and Poetry), each located at
     its own array element or key, which the position component checks, or given a file
-    location when it cannot be placed."""
+    location when it cannot be placed. The first table that declares a package decides its
+    versions: an extra adds to a package that is installed without it, and Poetry's entry
+    to the one of ``[project]``, a source most often."""
 
     positions = TomlPositions(source.text)
     found: list[Requirement] = []
+    decided: set[str] = set()  # the packages of the tables before the one that is read
 
     def declare(
         text: str, path: Pointer, where: str, value: object, optional: bool, written: str | None = None
@@ -603,7 +606,8 @@ def _pyproject_requirements(data: Mapping[str, Any], source: SourceFile, refused
             if place is not None
             else file_location(source.source_id, path, text if written is None else written)
         )
-        found.append(replace(requirement, span=location))
+        if requirement.name not in decided:
+            found.append(replace(requirement, span=location))
 
     project = _of(dict, data.get("project", {}), "project", refused)
     groups = _of(dict, project.get("optional-dependencies", {}), "project.optional-dependencies", refused)
@@ -615,9 +619,12 @@ def _pyproject_requirements(data: Mapping[str, Any], source: SourceFile, refused
         for index, text in enumerate(_of(list, texts, ".".join(path), refused)):
             where = f"{'.'.join(path)}[{index}]"
             declare(_of(str, text, where, refused), (*path, index), where, text, optional)
+        if not optional:  # no extra decides for another
+            decided.update(each.name for each in found)
     tool = _of(dict, data.get("tool", {}), "tool", refused)
     poetry = _of(dict, tool.get("poetry", {}), "tool.poetry", refused)
     for section, optional in (("dependencies", False), ("dev-dependencies", True)):
+        decided.update(each.name for each in found)
         for name, spec in _of(dict, poetry.get(section, {}), f"tool.poetry.{section}", refused).items():
             if normalize(name) == "python":
                 continue
