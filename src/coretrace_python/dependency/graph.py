@@ -34,6 +34,8 @@ _PEP_440 = re.compile(
     r"(-\d+|[-_.]?(post|rev|r)[-_.]?\d*)?([-_.]?dev[-_.]?\d*)?(\+[a-z\d]+([-_.][a-z\d]+)*)?\s*",
     re.ASCII | re.IGNORECASE,
 )
+# A requirement of more clauses, far beyond any real one, is taken to allow any version.
+_MAX_CLAUSES = 50
 # The number a part of a version starts with: its first 640 digits, which Python converts
 # whatever limit it is given, are enough to order it among the versions a package has.
 _NUMBER = re.compile(r"0*(\d{1,640})")
@@ -163,7 +165,10 @@ class Requirement:
 
         if self.pinned is not None:
             return self.pinned.satisfies(vulnerable)
-        return any(v.satisfies(self.specifier) and v.satisfies(vulnerable) for v in _to_try(self.specifier, vulnerable))
+        # Every version tried is compared with every clause.
+        long = len(re.findall(r",|\|\|", self.specifier)) >= _MAX_CLAUSES
+        specifier = "" if long else self.specifier
+        return any(v.satisfies(specifier) and v.satisfies(vulnerable) for v in _to_try(specifier, vulnerable))
 
     def beside(self, refused: Requirement) -> Requirement:
         """This requirement, or the version ``refused`` pins in a file its tools refuse:
