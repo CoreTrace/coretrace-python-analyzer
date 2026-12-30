@@ -91,8 +91,8 @@ one such value. What the file declares well is still read, but narrows no requir
 another file: a version it pins is checked beside those the others allow.
 Configuration files under the root (`.env`, YAML, TOML, JSON, INI, properties) are scanned
 for secrets, except one that is neither UTF-8 nor UTF-16 with its byte order mark, one
-above 8 MB, a TOML or JSON file that Python does not parse, and the values nested more than
-200 levels deep in one.
+above 8 MB, and a TOML or JSON file that Python does not parse. What Python parses is
+searched to its last level, however deep.
 
 Functions and methods are analysed, and so are the module body and the bodies of
 top-level classes, as the functions `<module>` and `Cls.<body>`: `application =
