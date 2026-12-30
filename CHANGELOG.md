@@ -94,6 +94,21 @@
   project with a `ValueError` (#295). It resolves to the module it names beside it, and
   calls through it are followed. An absolute import still resolves by what it spells
   only: `pkg.my_sub` names `pkg/my_sub` or nothing, never `pkg/my-sub`.
+- A large integer literal no longer stops the analysis of the whole project (#294). One
+  beyond the float range, about 2**1024, such as the Diffie-Hellman primes of
+  cryptographic code, raised an `OverflowError`: its interval now runs from the largest
+  float to infinity, the other way round when negative, so it and what is computed from it
+  stay proven numeric. One of more than 4300 digits, which Python reads in another base
+  than ten only, raised a `ValueError` when it was passed to a function or was the key a
+  random value is stored under: it is now a constant too long to record, and `--emit-ir`
+  writes it in hexadecimal.
+- A loop that computes what is not a number from literals, such as `1e999 % 2.0`, no longer
+  makes the analysis run for ever. The constant propagation held the result for a constant,
+  and it differs from itself.
+- Plugin API: the interval that `RangeAnalysis` gives a number holds it, whatever its size.
+  The bounds are floats, and an integer above 2**53, or the sum or product of two numbers,
+  was rounded to the nearest one: the interval of `2**53 + 1` left it out. No finding
+  changes.
 - The analyzer establishes, for each parameter of a project, the constants every call
   passes, through keywords, defaults, callers' own parameters and recursion, once every
   module is analysed. `--analysis-world` (`analyze_project(world=...)`) says who may call

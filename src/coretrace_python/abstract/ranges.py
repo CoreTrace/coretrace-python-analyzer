@@ -10,8 +10,11 @@ needs, since a number cannot carry an injection.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass
+from fractions import Fraction
+from functools import reduce
 from types import MappingProxyType
 from typing import ClassVar
 
@@ -85,8 +88,37 @@ _HULL_CALLS = frozenset({"python.builtins.min", "python.builtins.max"})
 State = Mapping[Value, Interval]
 
 
-def _times(a: float, b: float) -> float:
-    return 0.0 if a == 0 or b == 0 else a * b
+def _around(value: float | Fraction) -> Interval:
+    """The narrowest interval between floats that holds ``value``: a point when it is one.
+    Most integers above 2**53 are none, and rounding would leave them outside. One beyond
+    the float range, such as a Diffie-Hellman prime, runs to infinity on the side of its
+    sign: it stays proven numeric instead of stopping the analysis."""
+
+    try:
+        nearest = float(value)
+    except OverflowError:
+        nearest = INF if value > 0 else -INF
+    return Interval(
+        nearest if nearest <= value else math.nextafter(nearest, -INF),
+        nearest if nearest >= value else math.nextafter(nearest, INF),
+    )
+
+
+def _sum(a: float, b: float) -> Interval:
+    """The interval around ``a + b``: Python adds integers exactly, and rounds floats."""
+
+    if math.isfinite(a) and math.isfinite(b):
+        return _around(Fraction(a) + Fraction(b))
+    return UNBOUNDED if a == -b else _around(a + b)
+
+
+def _product(a: float, b: float) -> Interval:
+    """The interval around ``a * b``, zero when either is: an infinite bound stands for
+    numbers as large as one likes, and zero times each of them is zero."""
+
+    if a == 0 or b == 0:
+        return Interval(0, 0)
+    return _around(Fraction(a) * Fraction(b) if math.isfinite(a) and math.isfinite(b) else a * b)
 
 
 class RangeFacts:
@@ -178,7 +210,7 @@ class _RangeProblem(DataflowProblem[State]):
         if isinstance(instruction, Constant):
             value = instruction.value
             if isinstance(value, bool | int | float) and value == value:  # noqa: PLR0124 - NaN
-                return Interval(float(value), float(value))
+                return _around(value)
             return None
         if isinstance(instruction, BinaryOp):
             left, right = state.get(instruction.left), state.get(instruction.right)
@@ -216,14 +248,14 @@ class _RangeProblem(DataflowProblem[State]):
     @staticmethod
     def binary(operator: str, left: Interval, right: Interval) -> Interval | None:
         if operator == "add":
-            return Interval(left.low + right.low, left.high + right.high)
+            return _sum(left.low, right.low).join(_sum(left.high, right.high))
         if operator == "sub":
-            return Interval(left.low - right.high, left.high - right.low)
+            return _sum(left.low, -right.high).join(_sum(left.high, -right.low))
         if operator == "mul":
-            products = [
-                _times(a, b) for a in (left.low, left.high) for b in (right.low, right.high)
-            ]
-            return Interval(min(products), max(products))
+            return reduce(
+                Interval.join,
+                (_product(a, b) for a in (left.low, left.high) for b in (right.low, right.high)),
+            )
         if operator in ("div", "floor_div", "mod", "pow", "bit_or", "bit_xor", "bit_and", "lshift", "rshift"):
             return UNBOUNDED
         return None

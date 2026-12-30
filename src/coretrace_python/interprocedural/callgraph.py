@@ -287,6 +287,17 @@ def called_symbol(symbol: SymbolId, made: Instruction | None, table: SymbolTable
 # passed as an argument is not recorded, so call sites stay small in the cache.
 MAX_CONSTANT_LENGTH = 64
 
+
+def constant_text(value: object) -> str | None:
+    """A constant as Python writes it, None when that is longer than ``MAX_CONSTANT_LENGTH``."""
+
+    try:
+        written = repr(value)
+    except ValueError:  # an integer of more digits than Python writes, 4300 by default
+        return None
+    return written if len(written) <= MAX_CONSTANT_LENGTH else None
+
+
 _DICT = SymbolId("python.builtins.dict")
 
 
@@ -331,10 +342,7 @@ def _arguments(
         if symbol is not None:
             return str(symbol)
         made = defs.get(value)
-        if not isinstance(made, Constant):
-            return None
-        written = repr(made.value)
-        return written if len(written) <= MAX_CONSTANT_LENGTH else None
+        return constant_text(made.value) if isinstance(made, Constant) else None
 
     keywords: list[tuple[str, str | None]] = []
     keyword_unpacked = False
