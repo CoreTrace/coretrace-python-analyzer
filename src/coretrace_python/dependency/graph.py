@@ -20,7 +20,7 @@ from functools import partial
 from operator import itemgetter
 from pathlib import PurePath, PurePosixPath
 from types import MappingProxyType
-from typing import Any, ClassVar, TypeVar
+from typing import Any, ClassVar, NamedTuple, TypeVar
 from urllib.parse import unquote
 
 from coretrace_python.analysis import Analysis, AnalysisContext
@@ -387,39 +387,52 @@ class Advisory:
         )
 
 
-# What each of several files says of one package, and whether its tools refuse the file.
-Declared = tuple[tuple[Requirement, bool], ...]
+class Declared(NamedTuple):
+    """What a file says of a package."""
+
+    requirement: Requirement
+    refused: bool = False  # the file, by its tools
+    # For an environment, an extra or Poetry alone, beside what the file says for all.
+    in_part: bool = False
 
 
-def _followed(declared: Declared) -> list[Requirement]:
+def _followed(declared: tuple[Declared, ...]) -> list[Requirement]:
     """The requirements that decide which versions are installed: those that pin one, then
     those that no version already decided suits, for nothing tells which file is followed.
-    What a refused file pins narrows none: it is not known to be installed."""
+    What a refused file pins narrows none: it is not known to be installed. Nor does what a
+    file says in part."""
 
-    def rank(found: tuple[Requirement, bool]) -> int:
-        each, refused = found
+    def rank(index: int) -> int:
+        each, refused, in_part = declared[index]
         width = 0 if each.pinned is not None else 1 if each.specifier else 2
-        return 5 - width if refused else width
+        return 6 if in_part else 5 - width if refused else width
 
-    kept: list[Requirement] = []
-    for each, _ in sorted(declared, key=rank):
-        if not any(not each.versions or other.may_match(each.versions) for other in kept):
-            kept.append(each)
-    return [each for each, _ in declared if each in kept]
+    kept: dict[int, Requirement] = {}
+    for index in sorted(range(len(declared)), key=rank):
+        each = declared[index].requirement
+        if not any(other.may_match(each.versions) for other in kept.values()):
+            kept[index] = each
+    return [kept[index] for index in sorted(kept)]
 
 
-def _merged(declared: Declared) -> Requirement:
+def _versions_of_any(several: list[Requirement]) -> str:
+    """The versions that one of ``several`` allows: any, when one of them gives none."""
+
+    versions = dict.fromkeys(each.versions for each in several)
+    return "" if "" in versions else " || ".join(versions)
+
+
+def _merged(declared: tuple[Declared, ...]) -> Requirement:
     """The requirement the files make together, written where the first that counts gives
     versions, else where the last one names the package."""
 
     followed = _followed(declared)
-    valid = [each for each, refused in declared if not refused] or followed
+    valid = [each.requirement for each in declared if not each.refused and not each.in_part] or followed
     sources = valid if len(followed) == 1 else followed
     written = next((each for each in sources if each.specifier), sources[-1])
     optional = all(each.optional for each in valid)
     if len(followed) > 1:
-        versions = " || ".join(each.versions for each in followed)
-        return replace(written, specifier=versions, pinned=None, optional=optional, locked=None)
+        return replace(written, specifier=_versions_of_any(followed), pinned=None, optional=optional, locked=None)
     pinned = next((each.pinned for each in reversed(valid) if each.pinned is not None), None)
     return replace(written, pinned=pinned, optional=optional)
 
@@ -439,14 +452,14 @@ class DependencyGraph:
         requirements: Mapping[str, Requirement] | None = None,
         errors: tuple[str, ...] = (),
         dependents: Mapping[str, frozenset[str]] | None = None,
-        declared: Mapping[str, Declared] | None = None,
+        declared: Mapping[str, tuple[Declared, ...]] | None = None,
         unnamed: tuple[UnnamedPackage, ...] = (),
     ) -> None:
         self._requirements = MappingProxyType(dict(sorted((requirements or {}).items())))
         self.errors = errors
         self.unnamed = unnamed
         self._dependents = MappingProxyType(dict(dependents or {}))
-        self._declared = declared or {name: ((each, bool(errors)),) for name, each in self._requirements.items()}
+        self._declared = declared or {name: (Declared(each, bool(errors)),) for name, each in self._requirements.items()}
 
     @property
     def names(self) -> tuple[str, ...]:
@@ -545,8 +558,9 @@ TOO_DEEP = "nested too deeply for Python's parser"
 
 
 def _parse_toml(source: SourceFile, extract: Any, dependents: Any = None) -> DependencyGraph:
-    """The requirements ``extract`` finds in a TOML file. When its tools would refuse the
-    file, the graph says why, and holds what is well declared all the same."""
+    """The requirements ``extract`` finds in a TOML file: for each package, what the file says
+    of it, then what it says in part. When its tools would refuse the file, the graph says
+    why, and holds what is well declared all the same."""
 
     try:
         data = tomllib.loads(source.text)
@@ -555,11 +569,14 @@ def _parse_toml(source: SourceFile, extract: Any, dependents: Any = None) -> Dep
     except RecursionError:
         return DependencyGraph(errors=(f"{source.source_id}: {TOO_DEEP}",))
     refused: list[str] = []
-    found: dict[str, Requirement] = {}
-    for requirement in extract(data, source, refused):
-        found[requirement.name] = requirement
+    found = extract(data, source, refused)
     required_by = None if dependents is None else dependents(data, refused)
-    return DependencyGraph(found, tuple(f"{source.source_id}: {reason}" for reason in refused[:1]), required_by)
+    errors = tuple(f"{source.source_id}: {reason}" for reason in refused[:1])
+    declared = {
+        name: (Declared(each, bool(refused)), *(Declared(one, bool(refused), in_part=True) for one in parts))
+        for name, (each, *parts) in found.items()
+    }
+    return DependencyGraph({name: each for name, (each, *_) in found.items()}, errors, required_by, declared)
 
 
 _Kind = TypeVar("_Kind", dict[str, Any], list[Any], str)
@@ -576,15 +593,19 @@ def _of(kind: type[_Kind], value: object, where: str, refused: list[str]) -> _Ki
     return kind()
 
 
-def _pyproject_requirements(data: Mapping[str, Any], source: SourceFile, refused: list[str]) -> list[Requirement]:
+def _pyproject_requirements(
+    data: Mapping[str, Any], source: SourceFile, refused: list[str]
+) -> dict[str, list[Requirement]]:
     """The requirements ``pyproject.toml`` declares (PEP 621 and Poetry), each located at
     its own array element or key, which the position component checks, or given a file
     location when it cannot be placed. The first table that declares a package decides its
     versions: an extra adds to a package that is installed without it, and Poetry's entry
-    to the one of ``[project]``, a source most often."""
+    to the one of ``[project]``, a source most often. What they add is said in part, unless
+    it excludes what the first asks for, since no tool installs both."""
 
     positions = TomlPositions(source.text)
-    found: list[Requirement] = []
+    found: dict[str, list[Requirement]] = {}
+    added: dict[str, list[Requirement]] = {}
     decided: set[str] = set()  # the packages of the tables before the one that is read
 
     def declare(
@@ -606,8 +627,8 @@ def _pyproject_requirements(data: Mapping[str, Any], source: SourceFile, refused
             if place is not None
             else file_location(source.source_id, path, text if written is None else written)
         )
-        if requirement.name not in decided:
-            found.append(replace(requirement, span=location))
+        several = added if requirement.name in decided else found
+        several.setdefault(requirement.name, []).append(replace(requirement, span=location))
 
     project = _of(dict, data.get("project", {}), "project", refused)
     groups = _of(dict, project.get("optional-dependencies", {}), "project.optional-dependencies", refused)
@@ -620,11 +641,11 @@ def _pyproject_requirements(data: Mapping[str, Any], source: SourceFile, refused
             where = f"{'.'.join(path)}[{index}]"
             declare(_of(str, text, where, refused), (*path, index), where, text, optional)
         if not optional:  # no extra decides for another
-            decided.update(each.name for each in found)
+            decided.update(found)
     tool = _of(dict, data.get("tool", {}), "tool", refused)
     poetry = _of(dict, tool.get("poetry", {}), "tool.poetry", refused)
     for section, optional in (("dependencies", False), ("dev-dependencies", True)):
-        decided.update(each.name for each in found)
+        decided.update(found)
         for name, spec in _of(dict, poetry.get(section, {}), f"tool.poetry.{section}", refused).items():
             if normalize(name) == "python":
                 continue
@@ -633,10 +654,16 @@ def _pyproject_requirements(data: Mapping[str, Any], source: SourceFile, refused
             versions = spec.get("version", "") if isinstance(spec, dict) else spec
             written = name if versions == "*" else f"{name}{versions}"
             declare(f"{name}{specifier}", ("tool", "poetry", section, name), where, spec, optional, written)
-    several: dict[str, list[Requirement]] = {}
-    for each in found:
-        several.setdefault(each.name, []).append(each)
-    return [_in_any_environment(declared) for declared in several.values()]
+    return {name: _with_parts(first, added.get(name, [])) for name, first in found.items()}
+
+
+def _with_parts(first: list[Requirement], added: list[Requirement]) -> list[Requirement]:
+    """What the ``first`` table and those that add to it say of a package, then in part."""
+
+    whole = _in_any_environment(first)
+    environments, others = ({each.versions: each for each in several}.values() for several in (first, added))
+    parts = [each for each in others if any(one.may_match(each.versions) for one in environments)]
+    return [whole, *(environments if whole.pinned is None else ()), *parts]
 
 
 def _in_any_environment(declared: list[Requirement]) -> Requirement:
@@ -644,10 +671,9 @@ def _in_any_environment(declared: list[Requirement]) -> Requirement:
     with the versions of all: any may be the one that is followed. Pinned in every one, the
     package is still pinned, and the last version stands for all."""
 
-    versions = list(dict.fromkeys(each.versions for each in declared))
-    if len(versions) == 1 or all(each.pinned is not None for each in declared):
+    if len({each.versions for each in declared}) == 1 or all(each.pinned is not None for each in declared):
         return declared[-1]
-    return replace(declared[-1], specifier="" if "" in versions else " || ".join(versions), pinned=None)
+    return replace(declared[-1], specifier=_versions_of_any(declared), pinned=None)
 
 
 def _poetry_specifier(spec: object, where: str, refused: list[str]) -> str:
@@ -712,12 +738,12 @@ def _named(value: object, where: str, refused: list[str], uv: bool) -> Iterator[
 
 def _lock_requirements(
     data: Mapping[str, Any], source: SourceFile, refused: list[str], uv: bool
-) -> list[Requirement]:
+) -> dict[str, list[Requirement]]:
     """The packages a lock file pins, each located at the ``name`` of its own
     ``[[package]]`` entry, which the position component checks. One whose version its tool
-    refuses may be at any."""
+    refuses may be at any. Of several entries for a package, the last one counts."""
 
-    found: list[Requirement] = []
+    found: dict[str, list[Requirement]] = {}
     positions = TomlPositions(source.text)
     for index, package, name in _named(data.get("package", []), "package", refused, uv):
         origin = _of(dict, package.get("source", None if uv else {}), f"package[{index}].source", refused)
@@ -735,7 +761,7 @@ def _lock_requirements(
             else file_location(source.source_id, path, name)
         )
         pinned = None if version is None else Version.parse(version)
-        found.append(Requirement(normalize(name), "", location, pinned, locked=version))
+        found[normalize(name)] = [Requirement(normalize(name), "", location, pinned, locked=version)]
     return found
 
 
