@@ -93,3 +93,10 @@ def test_a_vulnerable_version_the_requirement_allows_is_found(specifier: str, vu
 )
 def test_a_requirement_that_allows_no_vulnerable_version_is_not_reported(specifier: str, vulnerable: str) -> None:
     assert not requirement(specifier).may_match(vulnerable)
+
+
+@pytest.mark.parametrize(("clauses", "may"), [(50, False), (51, True)])
+def test_a_requirement_of_more_clauses_than_any_real_one_may_allow_any_version(clauses: int, may: bool) -> None:
+    """To compare thousands of them with each advisory would take minutes."""
+
+    assert requirement(",".join(f">={number}" for number in range(3, 3 + clauses))).may_match("<2") is may
