@@ -191,6 +191,11 @@
 - With `require_pinned = true`, a URL that does not name its package is reported as an
   `unpinned-dependency` after `-e` too. The message no longer quotes the URL, which may hold
   a password.
+- `vulnerable-dependency` no longer reports a package of `[project]` for versions it excludes
+  because Poetry's entry or an extra names it again without a version, as
+  `good = { source = "private" }` or `good[fast]` beside `good>=2.5`. The first table that
+  declares a package decides, where the last one did. The versions `[project]` allows for each
+  environment all count, where only the last ones did.
 - When the versions two files allow have none in common, as `foo==1.0` in a
   `requirements.txt` beside foo 2.0 in a lock file, both count. The last file read decided
   alone, and withdrew the alert on the version another one installs.
