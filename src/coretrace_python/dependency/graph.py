@@ -626,7 +626,21 @@ def _pyproject_requirements(data: Mapping[str, Any], source: SourceFile, refused
             versions = spec.get("version", "") if isinstance(spec, dict) else spec
             written = name if versions == "*" else f"{name}{versions}"
             declare(f"{name}{specifier}", ("tool", "poetry", section, name), where, spec, optional, written)
-    return found
+    several: dict[str, list[Requirement]] = {}
+    for each in found:
+        several.setdefault(each.name, []).append(each)
+    return [_in_any_environment(declared) for declared in several.values()]
+
+
+def _in_any_environment(declared: list[Requirement]) -> Requirement:
+    """The last of several declarations of one package, each for an environment or an extra,
+    with the versions of all: any may be the one that is followed. Pinned in every one, the
+    package is still pinned, and the last version stands for all."""
+
+    versions = list(dict.fromkeys(each.versions for each in declared))
+    if len(versions) == 1 or all(each.pinned is not None for each in declared):
+        return declared[-1]
+    return replace(declared[-1], specifier="" if "" in versions else " || ".join(versions), pinned=None)
 
 
 def _poetry_specifier(spec: object, where: str, refused: list[str]) -> str:
