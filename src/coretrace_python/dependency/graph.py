@@ -13,7 +13,7 @@ from __future__ import annotations
 import math
 import re
 import tomllib
-from bisect import bisect_left
+from bisect import bisect_left, insort
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from functools import partial
@@ -403,16 +403,19 @@ def _followed(declared: tuple[Declared, ...]) -> list[Requirement]:
     file says in part."""
 
     def rank(index: int) -> int:
-        each, refused, in_part = declared[index]
-        width = 0 if each.pinned is not None else 1 if each.specifier else 2
+        requirement, refused, in_part = declared[index]
+        width = 0 if requirement.pinned is not None else 1 if requirement.specifier else 2
         return 6 if in_part else 5 - width if refused else width
 
-    kept: dict[int, Requirement] = {}
+    ranges = _ranges_of(*(each.requirement.versions for each in declared))
+    decided: list[_Range] = []  # in order and apart: what is kept meets nothing decided before
+    kept: list[int] = []
     for index in sorted(range(len(declared)), key=rank):
-        each = declared[index].requirement
-        if not any(other.may_match(each.versions) for other in kept.values()):
-            kept[index] = each
-    return [kept[index] for index in sorted(kept)]
+        if not _meet(ranges[index], decided):
+            kept.append(index)
+            for each in ranges[index]:
+                insort(decided, each)
+    return [declared[index].requirement for index in sorted(kept)]
 
 
 def _versions_of_any(several: list[Requirement]) -> str:
@@ -662,7 +665,8 @@ def _with_parts(first: list[Requirement], added: list[Requirement]) -> list[Requ
 
     whole = _in_any_environment(first)
     environments, others = ({each.versions: each for each in several}.values() for several in (first, added))
-    parts = [each for each in others if any(one.may_match(each.versions) for one in environments)]
+    asked, *ranges = _ranges_of(_versions_of_any(first), *(each.versions for each in others))
+    parts = [each for each, own in zip(others, ranges, strict=True) if _meet(own, asked)]
     return [whole, *(environments if whole.pinned is None else ()), *parts]
 
 
