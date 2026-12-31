@@ -609,7 +609,8 @@ variable, `foo==${VERSION}`, allows any version.
 When several tables of a `pyproject.toml` declare a package, the first decides its versions:
 `[project]`, then its extras, then Poetry's tables. The versions the others ask for count
 when another file asks for different ones. When one table declares a package several times,
-for several versions of Python for instance, the versions of all count. Only the last
+for several versions of Python for instance, the versions of all count. Those without a marker,
+or with the same one, apply together, as `good>=2` and `good<5` do. Only the last
 declaration counts when each is a pin, and in a requirements file or a lock file. A package
 declared elsewhere is not known: in `setup.py`, `setup.cfg`, `[dependency-groups]`,
 `[tool.uv]`, a Poetry group, or a requirements file that is not at the root or has another
