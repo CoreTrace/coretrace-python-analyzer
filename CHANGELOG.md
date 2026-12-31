@@ -144,8 +144,8 @@
 - A requirement of a `pyproject.toml` written over several lines, as uv and Poetry read it,
   is no longer left out.
 - A requirement that leaves out the version it names, `foo>1.0`, is reported when a flaw
-  affects the versions right after it, such as one fixed in 1.1. A requirement of more than
-  50 clauses is taken to allow any version.
+  affects the versions right after it, such as one fixed in 1.1. So is a pinned version
+  when the series affected is written with more numbers: `foo==2` is in `==2.0.*`.
 - A dependency, policy or advisory file that Python cannot parse or decode, such as one
   nested too deep or with an integer of more than 4300 digits, is reported as a
   `syntax-error`, and a configuration file is left out of the search for secrets. Most of
