@@ -37,8 +37,6 @@ _PEP_440 = re.compile(
     r"(-\d+|[-_.]?(post|rev|r)[-_.]?\d*)?([-_.]?dev[-_.]?\d*)?(\+[a-z\d]+([-_.][a-z\d]+)*)?\s*",
     re.ASCII | re.IGNORECASE,
 )
-# A requirement of more clauses, far beyond any real one, is taken to allow any version.
-_MAX_CLAUSES = 50
 # The number a part of a version starts with: its first 640 digits, which Python converts
 # whatever limit it is given, are enough to order it among the versions a package has.
 _NUMBER = re.compile(r"0*(\d{1,640})")
@@ -66,9 +64,6 @@ class Version:
 
     def __str__(self) -> str:
         return ".".join(map(str, self.parts))
-
-    def padded(self, length: int) -> tuple[int, ...]:
-        return self.parts + (0,) * (length - len(self.parts))
 
     def satisfies(self, specifier: str) -> bool:
         """Whether this version is in ``specifier``: comma-separated clauses all hold, and
@@ -104,14 +99,11 @@ def _before(parts: tuple[int, ...], length: int) -> _Place:
     return _after(parts)[0], False
 
 
-def _alternatives(specifier: str) -> list[str]:
-    return [a for a in specifier.split("||") if a.strip()] or [""]
-
-
 def _clauses(specifier: str) -> list[list[_Clause]]:
     """The clauses of each alternative of ``specifier``, but those that give no version."""
 
-    matches = [[_CLAUSE.match(clause.strip()) for clause in a.split(",")] for a in _alternatives(specifier)]
+    alternatives = [a for a in specifier.split("||") if a.strip()] or [""]
+    matches = [[_CLAUSE.match(clause.strip()) for clause in a.split(",")] for a in alternatives]
     return [[(m[1], Version.parse(m[2]), m[2].endswith(".*")) for m in found if m is not None] for found in matches]
 
 
@@ -188,20 +180,6 @@ def _meet(ranges: list[_Range], others: list[_Range]) -> bool:
     return False
 
 
-def _to_try(*specifiers: str) -> set[Version]:
-    """Zero, each version ``specifiers`` name and the releases right after it. If all of
-    them allow some version, they all allow one of these: a range starts at a version
-    named or, when it leaves it out, right after it. A release is taken to have as many
-    numbers as the longest version named, and three at least: nothing comes between 1.4.2
-    and 1.4.3."""
-
-    clauses = [_CLAUSE.match(c.strip()) for s in specifiers for a in _alternatives(s) for c in a.split(",")]
-    named = {Version((0,)), *(Version.parse(clause.group(2)) for clause in clauses if clause is not None)}
-    length = max(3, *(len(version.parts) for version in named))
-    ends = [parts for version in named for parts in (version.parts, version.padded(length))]
-    return named | {Version((*parts[:-1], parts[-1] + 1)) for parts in ends}
-
-
 @dataclass(frozen=True)
 class Requirement:
     """``span`` is where the requirement is written: a verified line, or, for a locked
@@ -233,10 +211,7 @@ class Requirement:
 
         if self.pinned is not None:
             return self.pinned.satisfies(vulnerable)
-        # Every version tried is compared with every clause.
-        long = len(re.findall(r",|\|\|", self.specifier)) >= _MAX_CLAUSES
-        specifier = "" if long else self.specifier
-        return any(v.satisfies(specifier) and v.satisfies(vulnerable) for v in _to_try(specifier, vulnerable))
+        return _meet(*_ranges_of(vulnerable, self.specifier))
 
     def beside(self, refused: Requirement) -> Requirement:
         """This requirement, or the version ``refused`` pins in a file its tools refuse:
