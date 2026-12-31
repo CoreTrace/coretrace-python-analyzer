@@ -10,11 +10,14 @@ advisory marks as vulnerable. Nothing is downloaded.
 
 from __future__ import annotations
 
+import math
 import re
 import tomllib
+from bisect import bisect_left
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from functools import partial
+from operator import itemgetter
 from pathlib import PurePath, PurePosixPath
 from types import MappingProxyType
 from typing import Any, ClassVar, TypeVar
@@ -72,52 +75,117 @@ class Version:
         ``||`` separates alternatives, as an advisory over several release series needs
         (``>=4.2,<4.2.28 || >=5.2,<5.2.11``)."""
 
-        return any(self._satisfies_all(alternative) for alternative in _alternatives(specifier))
+        return _meet(*_ranges_of(f"=={self}", specifier))
 
-    def _satisfies_all(self, specifier: str) -> bool:
-        for clause in [c.strip() for c in specifier.split(",") if c.strip()]:
-            match = _CLAUSE.match(clause)
-            if match is None:
-                continue
-            operator, wanted = match.group(1), Version.parse(match.group(2))
-            if not self._satisfies_clause(operator, wanted, match.group(2)):
-                return False
-        return True
 
-    def _satisfies_clause(self, operator: str, wanted: Version, raw: str) -> bool:
-        length = max(len(self.parts), len(wanted.parts))
-        mine, theirs = self.padded(length), wanted.padded(length)
-        if operator in ("==", "==="):
-            if raw.endswith(".*"):
-                prefix = wanted.parts
-                return self.parts[: len(prefix)] == prefix
-            return mine == theirs
-        if operator == "!=":
-            return mine != theirs
-        if operator == "<":
-            return mine < theirs
-        if operator == "<=":
-            return mine <= theirs
-        if operator == ">":
-            return mine > theirs
-        if operator == ">=":
-            return mine >= theirs
-        if operator == "~=":
-            ceiling = list(wanted.parts[:-1]) if len(wanted.parts) > 1 else [wanted.parts[0]]
-            ceiling[-1] += 1
-            return mine >= theirs and self.padded(len(ceiling)) < tuple(ceiling)
-        if operator == "^":
-            ceiling = [0] * len(wanted.parts)
-            for index, part in enumerate(wanted.parts):
-                if part != 0 or index == len(wanted.parts) - 1:
-                    ceiling[index] = part + 1
-                    break
-            return mine >= theirs and self.padded(len(ceiling)) < tuple(ceiling)
-        return True
+# A place in the order of the versions: right before the one these numbers give, without the
+# zeros that end them, or right after it. A range goes from one place to another.
+_Place = tuple[tuple[float, ...], bool]
+_Range = tuple[_Place, _Place]
+_FIRST: _Place = ((), False)
+_LAST: _Place = ((math.inf,), False)
+# An operator, the version it compares with, and whether a star ends it.
+_Clause = tuple[str, Version, bool]
+
+
+def _after(parts: tuple[int, ...]) -> _Place:
+    end = len(parts)
+    while end and parts[end - 1] == 0:
+        end -= 1
+    return parts[:end], True
+
+
+def _before(parts: tuple[int, ...], length: int) -> _Place:
+    """A release has ``length`` numbers: nothing comes between 1.4.2 and 1.4.3, so that the
+    place before the one is the place after the other."""
+
+    if len(parts) == length and parts[-1] > 0:
+        return _after((*parts[:-1], parts[-1] - 1))
+    return _after(parts)[0], False
 
 
 def _alternatives(specifier: str) -> list[str]:
     return [a for a in specifier.split("||") if a.strip()] or [""]
+
+
+def _clauses(specifier: str) -> list[list[_Clause]]:
+    """The clauses of each alternative of ``specifier``, but those that give no version."""
+
+    matches = [[_CLAUSE.match(clause.strip()) for clause in a.split(",")] for a in _alternatives(specifier)]
+    return [[(m[1], Version.parse(m[2]), m[2].endswith(".*")) for m in found if m is not None] for found in matches]
+
+
+def _range(clause: _Clause, length: int) -> _Range:
+    """The versions ``clause`` allows or, when its operator is ``!=``, excludes."""
+
+    operator, version, star = clause
+    parts = version.parts
+    start, stop = _before(parts, length), _after(parts)
+    if operator == "<":
+        return _FIRST, start
+    if operator == "<=":
+        return _FIRST, stop
+    if operator == ">":
+        return stop, _LAST
+    if operator == ">=":
+        return start, _LAST
+    # The versions up to the next one of a series: ``~=1.4.2`` stops at 1.5, as ``==1.4.*``.
+    if operator == "~=":
+        fixed = parts[:-1] or parts
+    elif operator == "^":
+        fixed = parts[: next((index for index, part in enumerate(parts, 1) if part), len(parts))]
+    elif star and operator != "!=":
+        fixed = parts
+    else:
+        return start, stop
+    return start, _before((*fixed[:-1], fixed[-1] + 1), length)
+
+
+def _ranges(alternatives: list[list[_Clause]], length: int) -> list[_Range]:
+    """The versions that one of the ``alternatives`` allows, in order and apart from each
+    other. The bounds of an alternative make one range, which what it excludes cuts."""
+
+    found: list[_Range] = []
+    for clauses in alternatives:
+        start, stop = _FIRST, _LAST
+        excluded: list[_Range] = []
+        for clause in clauses:
+            first, last = _range(clause, length)
+            if clause[0] == "!=":
+                excluded.append((first, last))
+            else:
+                start, stop = max(start, first), min(stop, last)
+        for first, last in sorted(excluded):
+            found.append((start, min(stop, first)))
+            start = max(start, last)
+        found.append((start, stop))
+    apart: list[_Range] = []
+    for start, stop in sorted(each for each in found if each[0] < each[1]):
+        if apart and start <= apart[-1][1]:
+            start, stop = apart[-1][0], max(apart.pop()[1], stop)
+        apart.append((start, stop))
+    return apart
+
+
+def _ranges_of(*specifiers: str) -> list[list[_Range]]:
+    """The ranges each of the ``specifiers`` allows, to compare with one another. A release
+    is taken to have as many numbers as the longest version they name, and three at least."""
+
+    clauses = [_clauses(each) for each in specifiers]
+    named = [version for alternatives in clauses for each in alternatives for _, version, _ in each]
+    length = max([3, *(len(version.parts) for version in named)])
+    return [_ranges(alternatives, length) for alternatives in clauses]
+
+
+def _meet(ranges: list[_Range], others: list[_Range]) -> bool:
+    """Whether a version is in one of the ``ranges`` and in one of the ``others``. These are
+    in order and apart: of those that start before a range ends, the last goes furthest."""
+
+    for start, stop in ranges:
+        before = bisect_left(others, stop, key=itemgetter(0))
+        if before and others[before - 1][1] > start:
+            return True
+    return False
 
 
 def _to_try(*specifiers: str) -> set[Version]:
