@@ -16,7 +16,7 @@ import tomllib
 from bisect import bisect_left, insort
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
-from functools import partial
+from functools import cached_property, partial
 from operator import itemgetter
 from pathlib import PurePath, PurePosixPath
 from types import MappingProxyType
@@ -458,11 +458,16 @@ class DependencyGraph:
         declared: Mapping[str, tuple[Declared, ...]] | None = None,
         unnamed: tuple[UnnamedPackage, ...] = (),
     ) -> None:
-        self._requirements = MappingProxyType(dict(sorted((requirements or {}).items())))
         self.errors = errors
         self.unnamed = unnamed
         self._dependents = MappingProxyType(dict(dependents or {}))
-        self._declared = declared or {name: (Declared(each, bool(errors)),) for name, each in self._requirements.items()}
+        self._declared = declared or {name: (Declared(each, bool(errors)),) for name, each in (requirements or {}).items()}
+
+    @cached_property
+    def _requirements(self) -> Mapping[str, Requirement]:
+        """What the files make together of each package, found once they are all merged."""
+
+        return MappingProxyType({name: _merged(self._declared[name]) for name in sorted(self._declared)})
 
     @property
     def names(self) -> tuple[str, ...]:
@@ -487,11 +492,10 @@ class DependencyGraph:
         declared = dict(self._declared)
         for name, files in other._declared.items():
             declared[name] = declared.get(name, ()) + files
-        merged = {**self._requirements, **{name: _merged(declared[name]) for name in other._declared}}
         dependents = dict(self._dependents)
         for name, found in other._dependents.items():
             dependents[name] = dependents.get(name, frozenset()) | found
-        return DependencyGraph(merged, self.errors + other.errors, dependents, declared, self.unnamed + other.unnamed)
+        return DependencyGraph(None, self.errors + other.errors, dependents, declared, self.unnamed + other.unnamed)
 
 
 def parse_dependencies(source: SourceFile) -> DependencyGraph:
@@ -579,7 +583,7 @@ def _parse_toml(source: SourceFile, extract: Any, dependents: Any = None) -> Dep
         name: (Declared(each, bool(refused)), *(Declared(one, bool(refused), in_part=True) for one in parts))
         for name, (each, *parts) in found.items()
     }
-    return DependencyGraph({name: each for name, (each, *_) in found.items()}, errors, required_by, declared)
+    return DependencyGraph(None, errors, required_by, declared)
 
 
 _Kind = TypeVar("_Kind", dict[str, Any], list[Any], str)
