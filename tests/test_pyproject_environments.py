@@ -35,11 +35,14 @@ def test_the_versions_of_each_environment_count_in_any_order(table: str, order: 
     assert requirement.pinned is None
 
 
-@pytest.mark.parametrize("texts", ["'good', 'good>=2'", "'good>=2', 'good'"])
-def test_a_declaration_without_a_version_allows_any(texts: str) -> None:
-    requirement = declared(f"dependencies = [{texts}]\n")
+@pytest.mark.parametrize("texts", ["'good{0}', 'good>=2{1}'", "'good>=2{1}', 'good{0}'"])
+@pytest.mark.parametrize(
+    ("markers", "specifier"), [(("", ""), ">=2"), ((' ; os_name == "nt"', ' ; os_name == "posix"'), "")], ids=["together", "two environments"]
+)
+def test_a_declaration_without_a_version_allows_any_in_its_own_environment(texts: str, markers: tuple[str, str], specifier: str) -> None:
+    requirement = declared(f"dependencies = [{texts.format(*markers)}]\n")
 
-    assert (requirement.specifier, requirement.pinned) == ("", None)
+    assert (requirement.specifier, requirement.pinned) == (specifier, None)
 
 
 @pytest.mark.parametrize("specifier", [">=2", "==2.0", ""])

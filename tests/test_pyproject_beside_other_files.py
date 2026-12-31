@@ -76,9 +76,10 @@ def test_a_package_of_many_versions_is_at_each_of_them_and_no_other(tmp_path: Pa
 
     requirement = together(tmp_path, "good\n", f"dependencies = [{', '.join(texts + alike)}]\n")
 
-    assert requirement.specifier == " || ".join(f">=2,!=2.{index}" for index in range(count))
+    assert requirement.specifier == ",".join([">=2", *(f"!=2.{index}" for index in range(count))])
     assert requirement.may_match(">=2")
     assert not requirement.may_match("<2")
+    assert not any(requirement.may_match(f"==2.{index}") for index in range(count))
 
 
 def test_what_an_extra_pins_narrows_no_other_file(tmp_path: Path) -> None:

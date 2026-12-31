@@ -14,7 +14,7 @@ import math
 import re
 import tomllib
 from bisect import bisect_left, insort
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import cached_property, partial
 from operator import itemgetter
@@ -611,8 +611,8 @@ def _pyproject_requirements(
     it excludes what the first asks for, since no tool installs both."""
 
     positions = TomlPositions(source.text)
-    found: dict[str, list[Requirement]] = {}
-    added: dict[str, list[Requirement]] = {}
+    found: dict[str, list[_Entry]] = {}
+    added: dict[str, list[_Entry]] = {}
     decided: set[str] = set()  # the packages of the tables before the one that is read
 
     def declare(
@@ -635,7 +635,8 @@ def _pyproject_requirements(
             else file_location(source.source_id, path, text if written is None else written)
         )
         several = added if requirement.name in decided else found
-        several.setdefault(requirement.name, []).append(replace(requirement, span=location))
+        environment = (path[:-1], text.partition(";")[2].strip()) if written is None else (path, "")
+        several.setdefault(requirement.name, []).append((environment, replace(requirement, span=location)))
 
     project = _of(dict, data.get("project", {}), "project", refused)
     groups = _of(dict, project.get("optional-dependencies", {}), "project.optional-dependencies", refused)
@@ -664,14 +665,59 @@ def _pyproject_requirements(
     return {name: _with_parts(first, added.get(name, [])) for name, first in found.items()}
 
 
-def _with_parts(first: list[Requirement], added: list[Requirement]) -> list[Requirement]:
+# What declares a package: where it applies, by the array that holds it and its marker, empty
+# for every environment, and what it asks for.
+_Environment = tuple[Pointer, str]
+_Entry = tuple[_Environment, Requirement]
+
+
+def _with_parts(first: list[_Entry], added: list[_Entry]) -> list[Requirement]:
     """What the ``first`` table and those that add to it say of a package, then in part."""
 
-    whole = _in_any_environment(first)
-    environments, others = ({each.versions: each for each in several}.values() for several in (first, added))
-    asked, *ranges = _ranges_of(_versions_of_any(first), *(each.versions for each in others))
+    environment = _in_each(first)
+    # What an array says for every environment allows what it says for one.
+    widest = [each for (array, marker), each in environment.items() if not marker or (array, "") not in environment]
+    whole = _in_any_environment(widest)
+    environments, others = ({each.versions: each for each in several.values()}.values() for several in (environment, _in_each(added)))
+    asked, *ranges = _ranges_of(_versions_of_any(widest), *(each.versions for each in others))
     parts = [each for each, own in zip(others, ranges, strict=True) if _meet(own, asked)]
     return [whole, *(environments if whole.pinned is None else ()), *parts]
+
+
+def _in_each(entries: list[_Entry]) -> dict[_Environment, Requirement]:
+    """What the ``entries`` of an array ask for together in each environment, but those for
+    which no version suits them all: no tool installs anything there. When none is left,
+    nothing tells which entry is wrong, and each counts."""
+
+    several: dict[_Environment, list[Requirement]] = {}
+    for environment, requirement in entries:
+        several.setdefault(environment, []).append(requirement)
+    everywhere = {array: _together(each) for (array, marker), each in several.items() if not marker}
+    found: dict[_Environment, Requirement] = {}
+    for (array, marker), each in several.items():
+        always = [everywhere[array]] if marker and array in everywhere else []
+        together = _together([*always, *each])
+        if together is not None:
+            found[array, marker] = together
+    return found or {((*array, index), marker): each for index, ((array, marker), each) in enumerate(entries)}
+
+
+def _together(declared: Sequence[Requirement | None]) -> Requirement | None:
+    """What the declarations that apply together ask for, or None when no version suits them
+    all: the one that pins a version, else the last one, with the clauses of all."""
+
+    several = [each for each in declared if each is not None]
+    if len(several) < len(declared):
+        return None
+    if len({each.versions for each in several}) == 1:
+        return several[-1]
+    clauses = dict.fromkeys(clause for each in several for clause in each.specifier.split(",") if clause)
+    pinned = next((each for each in several if each.pinned is not None), None)
+    last = next(each for each in reversed(several) if each.specifier)
+    joined = replace(last, specifier=",".join(clauses))
+    if pinned is None:
+        return joined if any(_ranges_of(joined.specifier)) else None
+    return pinned if _meet(*_ranges_of(pinned.versions, joined.specifier)) else None
 
 
 def _in_any_environment(declared: list[Requirement]) -> Requirement:
