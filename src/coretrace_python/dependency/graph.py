@@ -677,7 +677,7 @@ def _with_parts(first: list[_Entry], added: list[_Entry]) -> list[Requirement]:
     environment = _in_each(first)
     # What an array says for every environment allows what it says for one.
     widest = [each for (array, marker), each in environment.items() if not marker or (array, "") not in environment]
-    whole = _in_any_environment(widest)
+    whole = _in_any_environment(widest, pinned=all(each.pinned is not None for _, each in first))
     environments, others = ({each.versions: each for each in several.values()}.values() for several in (environment, _in_each(added)))
     asked, *ranges = _ranges_of(_versions_of_any(widest), *(each.versions for each in others))
     parts = [each for each, own in zip(others, ranges, strict=True) if _meet(own, asked)]
@@ -687,11 +687,13 @@ def _with_parts(first: list[_Entry], added: list[_Entry]) -> list[Requirement]:
 def _in_each(entries: list[_Entry]) -> dict[_Environment, Requirement]:
     """What the ``entries`` of an array ask for together in each environment, but those for
     which no version suits them all: no tool installs anything there. When none is left,
-    nothing tells which entry is wrong, and each counts."""
+    nothing tells which entry is wrong, and each counts. The environment of the last entry
+    comes last."""
 
     several: dict[_Environment, list[Requirement]] = {}
     for environment, requirement in entries:
-        several.setdefault(environment, []).append(requirement)
+        several[environment] = alike = several.pop(environment, [])
+        alike.append(requirement)
     everywhere = {array: _together(each) for (array, marker), each in several.items() if not marker}
     found: dict[_Environment, Requirement] = {}
     for (array, marker), each in several.items():
@@ -720,12 +722,12 @@ def _together(declared: Sequence[Requirement | None]) -> Requirement | None:
     return pinned if _meet(*_ranges_of(pinned.versions, joined.specifier)) else None
 
 
-def _in_any_environment(declared: list[Requirement]) -> Requirement:
+def _in_any_environment(declared: list[Requirement], pinned: bool) -> Requirement:
     """The last of several declarations of one package, each for an environment or an extra,
-    with the versions of all: any may be the one that is followed. Pinned in every one, the
-    package is still pinned, and the last version stands for all."""
+    with the versions of all: any may be the one that is followed. When each is a ``pinned``
+    version, the package is still pinned, and the last version stands for all."""
 
-    if len({each.versions for each in declared}) == 1 or all(each.pinned is not None for each in declared):
+    if pinned or len({each.versions for each in declared}) == 1:
         return declared[-1]
     return replace(declared[-1], specifier=_versions_of_any(declared), pinned=None)
 

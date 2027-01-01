@@ -91,3 +91,31 @@ def test_declarations_that_no_version_suits_all_count(tmp_path: Path) -> None:
 
     assert len(alerts(tmp_path, "<2", array("good<2", "good>=3"))) == 1
     assert len(alerts(tmp_path, ">=3", array("good<2", "good>=3"))) == 1
+
+
+WINDOWS, OTHERS = "sys_platform == 'win32'", "sys_platform != 'win32'"
+
+
+@pytest.mark.parametrize(
+    "requirements",
+    [
+        # A range beside the pin of an environment leaves this pin as it is.
+        (f"good==1.5 ; {WINDOWS}", f"good>=1,<2 ; {WINDOWS}", f"good==2.5 ; {OTHERS}", f"good>=1 ; {OTHERS}"),
+        (f"good>=1,<2 ; {WINDOWS}", f"good==1.5 ; {WINDOWS}", f"good==2.5 ; {OTHERS}"),
+        ("good>=1", f"good==1.5 ; {WINDOWS}", f"good==2.5 ; {OTHERS}"),
+    ],
+)
+@pytest.mark.parametrize("reverse", [False, True], ids=["as written", "reversed"])
+def test_the_version_that_a_range_and_a_pin_give_an_environment_stands_for_no_other(
+    tmp_path: Path, requirements: tuple[str, ...], reverse: bool
+) -> None:
+    tables = array(*(reversed(requirements) if reverse else requirements))
+
+    assert len(alerts(tmp_path, "==1.5", tables)) == 1
+    assert len(alerts(tmp_path, "==2.5", tables)) == 1
+
+
+def test_the_last_line_decides_between_pins_whatever_its_environment_has_before(tmp_path: Path) -> None:
+    tables = array(f"good==1.5 ; {WINDOWS}", f"good==2.5 ; {OTHERS}", f"good==1.5 ; {WINDOWS}")
+
+    assert alerts(tmp_path, "<2", tables) == ["X-1: good <2 is required by good==1.5: A flaw."]
