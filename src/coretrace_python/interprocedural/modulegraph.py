@@ -15,6 +15,7 @@ directory): the engine then names them by their path from the root, ``a.app`` an
 
 from __future__ import annotations
 
+import os
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
@@ -26,7 +27,7 @@ from coretrace_python.interprocedural.summaries import ProjectSummaries, Summary
 from coretrace_python.semantic.identity import python_path
 from coretrace_python.semantic.imports import ImportTable
 from coretrace_python.semantic.symbols import SymbolId
-from coretrace_python.source import SourceFile, SourceManager
+from coretrace_python.source import SourceFile, SourceManager, holds_file
 
 IGNORED_DIRECTORIES = frozenset({"__pycache__", "node_modules", "venv", "build", "dist", "site-packages"})
 
@@ -34,12 +35,12 @@ IGNORED_DIRECTORIES = frozenset({"__pycache__", "node_modules", "venv", "build",
 def discover_files(root: Path, pattern: str = "*") -> tuple[Path, ...]:
     """Every file matching ``pattern`` under ``root``, skipping hidden and tooling
     directories and virtual environments, recognised by the ``pyvenv.cfg`` at their root
-    whatever their name."""
+    whatever their name. A link that cannot be followed is among them (``holds_file``)."""
 
     found: list[Path] = []
     environments: dict[Path, bool] = {}
     for path in sorted(root.rglob(pattern)):
-        if not path.is_file():
+        if not holds_file(path):
             continue
         relative = path.relative_to(root)
         if any(p.startswith(".") or p in IGNORED_DIRECTORIES for p in relative.parts[:-1]):
@@ -70,7 +71,7 @@ def discover_sources(
 
 def _is_environment(directory: Path, known: dict[Path, bool]) -> bool:
     if directory not in known:
-        known[directory] = (directory / "pyvenv.cfg").is_file()
+        known[directory] = os.path.isfile(directory / "pyvenv.cfg")
     return known[directory]
 
 

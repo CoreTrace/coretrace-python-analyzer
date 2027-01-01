@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from coretrace_python.dependency.graph import (
+    TOO_DEEP,
     Advisory,
     AdvisoryEntryPoint,
     AttackerArgument,
@@ -206,6 +207,8 @@ def load_advisories(path: Path) -> tuple[Advisory, ...]:
         raise
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         raise AdvisoryFileError(f"{path}: {error}") from error
+    except RecursionError as error:
+        raise AdvisoryFileError(f"{path}: {TOO_DEEP}") from error
 
 
 def _advisory(entry: Mapping[str, Any]) -> Advisory:

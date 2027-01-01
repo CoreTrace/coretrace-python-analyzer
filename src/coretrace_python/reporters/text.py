@@ -16,7 +16,8 @@ def render_text(report: Report) -> str:
         line = f"{where}: {finding.severity.value} {finding.rule_id}: {finding.message}"
         if finding.function is not None:
             line += f" [{finding.function}]"
-        lines.append(line)
+        # A name or a value of the project may hold what a terminal obeys or no encoding writes.
+        lines.append("".join(c if c.isprintable() else repr(c)[1:-1] for c in line))
     count = len(report.findings)
     summary = "no findings" if count == 0 else f"{count} finding{'s' if count > 1 else ''}"
     if report.suppressed:

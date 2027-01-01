@@ -85,8 +85,14 @@ is noted where it is written and not followed. Hidden directories, `node_modules
 `__pycache__`, `build`, `dist` and any virtual environment, recognised by its
 `pyvenv.cfg` whatever its name, are skipped. Dependency files at the root
 (`requirements*.txt`, `pyproject.toml`, `poetry.lock`, `uv.lock`) are read into a
-dependency graph. Configuration files under the root (`.env`, YAML, TOML, JSON, INI,
-properties) are scanned for secrets.
+dependency graph. When a TOML one holds a value of another kind than its tool reads, such
+as a requirement that is a number, or a locked version that is none, a `syntax-error` names
+one such value. What the file declares well is still read, but narrows no requirement of
+another file: a version it pins is checked beside those the others allow.
+Configuration files under the root (`.env`, YAML, TOML, JSON, INI, properties) are scanned
+for secrets, except one that is neither UTF-8 nor UTF-16 with its byte order mark, one
+above 8 MB, and a TOML or JSON file that Python does not parse. What Python parses is
+searched to its last level, however deep.
 
 Functions and methods are analysed, and so are the module body and the bodies of
 top-level classes, as the functions `<module>` and `Cls.<body>`: `application =
@@ -97,7 +103,9 @@ A function using syntax outside the supported subset is reported as an
 itself cannot parse is reported as a `syntax-error`, and so is a file whose syntax is
 nested more than 200 levels deep (a chain of hundreds of `+` or chained calls, which only
 generated code writes), which the analyzer does not follow; the other files are still
-analysed. The coverage line and the JSON
+analysed. A module or a dependency file that is a link the system cannot follow, to itself
+or into a directory the user may not enter, is reported in the same way; one that leads
+nowhere is no file. The coverage line and the JSON
 report's per-file detail tell "no findings" from "nothing analysed".
 
 Taint follows values between functions and across files through function summaries,
@@ -849,6 +857,9 @@ require_pinned = true
 ignore = ["CVE-2020-1747"]
 ```
 
+A policy that cannot be read, or one passed with `--policy` that is not there, is reported
+as a `syntax-error`, and none of its rules applies.
+
 `--sbom PATH` writes a CycloneDX 1.5 bill of materials: one component per requirement
 with its package URL, and the advisories affecting them as vulnerabilities. Its tools
 list the analyzer and the components of the check, each with its SHA-256 hash: a plugin
@@ -866,7 +877,7 @@ check, including findings the policy accepts or a comment suppresses:
 | Status | When |
 |---|---|
 | `affected` | The project's code reaches the vulnerable code. The notes give each place and its level, `reachable` or `exploitable`. |
-| `not_affected` | Justified as `vulnerable_code_not_in_execute_path`, only when all of these hold: the advisory names entry points, no code of the project reaches them, every file and function was analysed, every template the project names was read if a template filter is among them, and a lock file (`uv.lock` or `poetry.lock`) shows that no other package requires the vulnerable one. The impact statement names the entry points and any calls ruled out by their arguments. |
+| `not_affected` | Justified as `vulnerable_code_not_in_execute_path`, only when all of these hold: the advisory names entry points, no code of the project reaches them, every file and function was analysed, every template the project names was read if a template filter is among them, every dependency file was read in full, and a lock file (`uv.lock` or `poetry.lock`) shows that no other package requires the vulnerable one. The impact statement names the entry points and any calls ruled out by their arguments. |
 | `under_investigation` | Anything else. The notes say which condition failed. |
 
 A template the analyzer cannot read may apply any filter. The project names one when
@@ -885,7 +896,8 @@ checked.
 `not_affected` needs the lock-file check because the analyzer reads the project's code,
 not the code of installed packages. A framework calling the vulnerable function on the
 project's behalf would go unseen. Without a lock file, a package is never
-`not_affected`. The document's `@id` derives from its statements, so two runs with the
+`not_affected`, nor is one beside a dependency file that could not be read in full, which
+may declare a package that requires it. The document's `@id` derives from its statements, so two runs with the
 same result share it; its `author` is `Unknown Author`, as OpenVEX tools write when they
 cannot know it. Its `tooling` names the analyzer and each component with its digest
 (`coretrace-python-analyzer 0.25.0; curated-advisories 2026.09.25 (sha256:…)`), so the

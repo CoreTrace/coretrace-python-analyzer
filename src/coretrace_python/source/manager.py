@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import re
+import stat
 from bisect import bisect_right
 from pathlib import Path
 
@@ -25,7 +27,7 @@ def import_names_for(path: Path, root: Path | None = None) -> tuple[ImportName, 
 
     parts = [] if path.name == "__init__.py" else [path.stem]
     directory = path.parent
-    while (directory / "__init__.py").is_file():
+    while directory != directory.parent and holds_file(directory / "__init__.py"):
         parts.append(directory.name)
         directory = directory.parent
     script = ImportName(".".join(reversed(parts)) or path.stem, directory)
@@ -45,13 +47,13 @@ def _outermost_package(directory: Path, root: Path) -> Path | None:
         return None
     top = None
     while True:
-        if (directory / "__init__.py").is_file():
+        if holds_file(directory / "__init__.py"):
             top = directory
         if directory == root:
             break
         directory = directory.parent
     if top == root:
-        while (top.parent / "__init__.py").is_file():
+        while top != top.parent and holds_file(top.parent / "__init__.py"):
             top = top.parent
     return top
 
@@ -60,6 +62,27 @@ def module_name_for(path: Path, root: Path | None = None) -> str:
     """Dotted module name of ``path`` (``import_names_for``)."""
 
     return import_names_for(path, root)[0].name
+
+
+def holds_file(path: Path) -> bool:
+    """Whether ``path`` is a file, or a link the system cannot follow, as one to itself or
+    into a directory the user may not enter: reading it says why. One that leads nowhere is
+    no file. ``Path.is_file`` raises on such a link, or says no, according to the version of
+    Python."""
+
+    try:
+        return stat.S_ISREG(path.stat().st_mode)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError:
+        return True
+
+
+def resolved(path: str | Path) -> Path:
+    """``path`` with its links followed as far as they lead. Before Python 3.13,
+    ``Path.resolve`` raises a ``RuntimeError`` on a link to itself."""
+
+    return Path(os.path.realpath(path))
 
 
 def decode_text(data: bytes) -> str:
@@ -134,7 +157,7 @@ class SourceManager:
         (``import_names_for``); without a root, from the first directory without an
         ``__init__.py`` above it."""
 
-        resolved_path = Path(path).resolve()
+        resolved_path = resolved(path)
         source_id = SourceId(str(resolved_path))
         existing = self._sources.get(source_id)
         if existing is not None:

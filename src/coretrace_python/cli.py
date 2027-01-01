@@ -34,7 +34,7 @@ from coretrace_python.plugins import IncompatiblePluginError, ManifestError
 from coretrace_python.reporters import FORMATS, render
 from coretrace_python.semantic.imports import ImportResolutionError
 from coretrace_python.semantic.scopes import ScopeError
-from coretrace_python.source import SourceManager
+from coretrace_python.source import SourceManager, resolved
 from coretrace_python.taint import ModelError
 
 EXIT_CLEAN = 0
@@ -217,31 +217,33 @@ def main(argv: list[str] | None = None) -> int:
     if args.path is None:
         print("error: a path is required", file=sys.stderr)
         return EXIT_ERROR
+    # ``Path.is_dir`` raises, before Python 3.14, on a link the system cannot follow.
+    directory = os.path.isdir(args.path)
     if args.format is not None and not args.check:
         print("error: --format only applies to --check", file=sys.stderr)
         return EXIT_ERROR
-    if args.cache is not None and not (args.check and args.path.is_dir()):
+    if args.cache is not None and not (args.check and directory):
         print("error: --cache only applies to --check on a directory", file=sys.stderr)
         return EXIT_ERROR
-    if args.jobs is not None and not (args.check and args.path.is_dir()):
+    if args.jobs is not None and not (args.check and directory):
         print("error: --jobs only applies to --check on a directory", file=sys.stderr)
         return EXIT_ERROR
-    if args.analysis_world is not None and not (args.check and args.path.is_dir()):
+    if args.analysis_world is not None and not (args.check and directory):
         print("error: --analysis-world only applies to --check on a directory", file=sys.stderr)
         return EXIT_ERROR
     if args.jobs is not None and args.jobs < 0:
         print("error: --jobs must be 0 (one per available core) or more", file=sys.stderr)
         return EXIT_ERROR
-    if args.sbom is not None and not (args.check and args.path.is_dir()):
+    if args.sbom is not None and not (args.check and directory):
         print("error: --sbom only applies to --check on a directory", file=sys.stderr)
         return EXIT_ERROR
-    if args.vex is not None and not (args.check and args.path.is_dir()):
+    if args.vex is not None and not (args.check and directory):
         print("error: --vex only applies to --check on a directory", file=sys.stderr)
         return EXIT_ERROR
-    if args.advisories and not (args.check and args.path.is_dir()):
+    if args.advisories and not (args.check and directory):
         print("error: --advisories only applies to --check on a directory", file=sys.stderr)
         return EXIT_ERROR
-    if args.policy is not None and not (args.check and args.path.is_dir()):
+    if args.policy is not None and not (args.check and directory):
         print("error: --policy only applies to --check on a directory", file=sys.stderr)
         return EXIT_ERROR
 
@@ -259,12 +261,12 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_ERROR
     plugin_roots = ([] if args.no_bundled_plugins else [engine.BUNDLED_PLUGINS]) + list(args.plugins)
 
-    if args.path.is_dir() and args.emit_ir:
+    if directory and args.emit_ir:
         print(f"error: {args.path} is a directory; --emit-ir needs a file", file=sys.stderr)
         return EXIT_ERROR
 
     try:
-        root = args.path.resolve() if args.path.is_dir() else args.path.resolve().parent
+        root = resolved(args.path) if directory else resolved(args.path).parent
         # The key and the baseline are read before the analysis: a baseline that cannot be
         # read stops the check before anything is recorded.
         key = None
@@ -279,7 +281,7 @@ def main(argv: list[str] | None = None) -> int:
             source = SourceManager().load_file(args.path)
             print(format_module(lower_module(build_hir(source), ssa=args.ssa)))
         if args.check:
-            if args.path.is_dir():
+            if directory:
                 cache = None if args.cache is None else ProjectCache(args.cache)
                 analysis = engine.analyze_project(
                     args.path,

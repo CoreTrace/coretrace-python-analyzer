@@ -10,13 +10,17 @@ advisory marks as vulnerable. Nothing is downloaded.
 
 from __future__ import annotations
 
+import math
 import re
 import tomllib
+from bisect import bisect_left
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
+from functools import partial
+from operator import itemgetter
 from pathlib import PurePath, PurePosixPath
 from types import MappingProxyType
-from typing import Any, ClassVar
+from typing import Any, ClassVar, TypeVar
 
 from coretrace_python.analysis import Analysis, AnalysisContext
 from coretrace_python.findings import Severity
@@ -24,8 +28,18 @@ from coretrace_python.semantic.symbols import SymbolId
 from coretrace_python.source import Location, SourceFile, SourceId, SourceSpan, lines_of
 from coretrace_python.source.positions import Pointer, TomlPositions, file_location
 
-_REQUIREMENT = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(\[[^\]]*\])?\s*(.*)$")
+_REQUIREMENT = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(\[[^\]]*\])?\s*(.*)$", re.DOTALL)
 _CLAUSE = re.compile(r"^(===|==|!=|<=|>=|~=|<|>|\^)\s*([0-9][0-9A-Za-z.*+!-]*)$")
+_NAME = re.compile(r"[a-z\d]([a-z\d._-]*[a-z\d])?", re.ASCII | re.IGNORECASE)
+# A version as PEP 440 defines it (appendix B): Poetry and uv read no other in a lock file.
+_PEP_440 = re.compile(
+    r"\s*v?(\d+!)?\d+(\.\d+)*([-_.]?(alpha|a|beta|b|preview|pre|c|rc)[-_.]?\d*)?"
+    r"(-\d+|[-_.]?(post|rev|r)[-_.]?\d*)?([-_.]?dev[-_.]?\d*)?(\+[a-z\d]+([-_.][a-z\d]+)*)?\s*",
+    re.ASCII | re.IGNORECASE,
+)
+# The number a part of a version starts with: its first 640 digits, which Python converts
+# whatever limit it is given, are enough to order it among the versions a package has.
+_NUMBER = re.compile(r"0*(\d{1,640})")
 
 
 def normalize(name: str) -> str:
@@ -40,78 +54,130 @@ class Version:
     def parse(cls, text: str) -> Version:
         parts: list[int] = []
         for piece in text.strip().split("."):
-            digits = re.match(r"\d+", piece)
+            digits = _NUMBER.match(piece)
             if digits is None:
                 break
-            parts.append(int(digits.group()))
+            parts.append(int(digits.group(1)))
             if digits.end() != len(piece):
                 break
         return cls(tuple(parts) or (0,))
 
-    def padded(self, length: int) -> tuple[int, ...]:
-        return self.parts + (0,) * (length - len(self.parts))
+    def __str__(self) -> str:
+        return ".".join(map(str, self.parts))
 
     def satisfies(self, specifier: str) -> bool:
         """Whether this version is in ``specifier``: comma-separated clauses all hold, and
         ``||`` separates alternatives, as an advisory over several release series needs
         (``>=4.2,<4.2.28 || >=5.2,<5.2.11``)."""
 
-        return any(self._satisfies_all(alternative) for alternative in _alternatives(specifier))
-
-    def _satisfies_all(self, specifier: str) -> bool:
-        for clause in [c.strip() for c in specifier.split(",") if c.strip()]:
-            match = _CLAUSE.match(clause)
-            if match is None:
-                continue
-            operator, wanted = match.group(1), Version.parse(match.group(2))
-            if not self._satisfies_clause(operator, wanted, match.group(2)):
-                return False
-        return True
-
-    def _satisfies_clause(self, operator: str, wanted: Version, raw: str) -> bool:
-        length = max(len(self.parts), len(wanted.parts))
-        mine, theirs = self.padded(length), wanted.padded(length)
-        if operator in ("==", "==="):
-            if raw.endswith(".*"):
-                prefix = wanted.parts
-                return self.parts[: len(prefix)] == prefix
-            return mine == theirs
-        if operator == "!=":
-            return mine != theirs
-        if operator == "<":
-            return mine < theirs
-        if operator == "<=":
-            return mine <= theirs
-        if operator == ">":
-            return mine > theirs
-        if operator == ">=":
-            return mine >= theirs
-        if operator == "~=":
-            ceiling = list(wanted.parts[:-1]) if len(wanted.parts) > 1 else [wanted.parts[0]]
-            ceiling[-1] += 1
-            return mine >= theirs and self.padded(len(ceiling)) < tuple(ceiling)
-        if operator == "^":
-            ceiling = [0] * len(wanted.parts)
-            for index, part in enumerate(wanted.parts):
-                if part != 0 or index == len(wanted.parts) - 1:
-                    ceiling[index] = part + 1
-                    break
-            return mine >= theirs and self.padded(len(ceiling)) < tuple(ceiling)
-        return True
+        return _meet(*_ranges_of(f"=={self}", specifier))
 
 
-def _alternatives(specifier: str) -> list[str]:
-    return [a for a in specifier.split("||") if a.strip()] or [""]
+# A place in the order of the versions: right before the one these numbers give, without the
+# zeros that end them, or right after it. A range goes from one place to another.
+_Place = tuple[tuple[float, ...], bool]
+_Range = tuple[_Place, _Place]
+_FIRST: _Place = ((), False)
+_LAST: _Place = ((math.inf,), False)
+# An operator, the version it compares with, and whether a star ends it.
+_Clause = tuple[str, Version, bool]
 
 
-def _lower_bounds(specifier: str) -> list[Version]:
-    bounds: list[Version] = []
-    for alternative in _alternatives(specifier):
-        for clause in [c.strip() for c in alternative.split(",") if c.strip()]:
-            match = _CLAUSE.match(clause)
-            if match is not None and match.group(1) in (">=", ">", "~=", "^", "==", "==="):
-                bounds.append(Version.parse(match.group(2)))
-    return bounds
+def _after(parts: tuple[int, ...]) -> _Place:
+    end = len(parts)
+    while end and parts[end - 1] == 0:
+        end -= 1
+    return parts[:end], True
+
+
+def _before(parts: tuple[int, ...], length: int) -> _Place:
+    """A release has ``length`` numbers: nothing comes between 1.4.2 and 1.4.3, so that the
+    place before the one is the place after the other."""
+
+    if len(parts) == length and parts[-1] > 0:
+        return _after((*parts[:-1], parts[-1] - 1))
+    return _after(parts)[0], False
+
+
+def _clauses(specifier: str) -> list[list[_Clause]]:
+    """The clauses of each alternative of ``specifier``, but those that give no version."""
+
+    alternatives = [a for a in specifier.split("||") if a.strip()] or [""]
+    matches = [[_CLAUSE.match(clause.strip()) for clause in a.split(",")] for a in alternatives]
+    return [[(m[1], Version.parse(m[2]), m[2].endswith(".*")) for m in found if m is not None] for found in matches]
+
+
+def _range(clause: _Clause, length: int) -> _Range:
+    """The versions ``clause`` allows or, when its operator is ``!=``, excludes."""
+
+    operator, version, star = clause
+    parts = version.parts
+    start, stop = _before(parts, length), _after(parts)
+    if operator == "<":
+        return _FIRST, start
+    if operator == "<=":
+        return _FIRST, stop
+    if operator == ">":
+        return stop, _LAST
+    if operator == ">=":
+        return start, _LAST
+    # The versions up to the next one of a series: ``~=1.4.2`` stops at 1.5, as ``==1.4.*``.
+    if operator == "~=":
+        fixed = parts[:-1] or parts
+    elif operator == "^":
+        fixed = parts[: next((index for index, part in enumerate(parts, 1) if part), len(parts))]
+    elif star and operator != "!=":
+        fixed = parts
+    else:
+        return start, stop
+    return start, _before((*fixed[:-1], fixed[-1] + 1), length)
+
+
+def _ranges(alternatives: list[list[_Clause]], length: int) -> list[_Range]:
+    """The versions that one of the ``alternatives`` allows, in order and apart from each
+    other. The bounds of an alternative make one range, which what it excludes cuts."""
+
+    found: list[_Range] = []
+    for clauses in alternatives:
+        start, stop = _FIRST, _LAST
+        excluded: list[_Range] = []
+        for clause in clauses:
+            first, last = _range(clause, length)
+            if clause[0] == "!=":
+                excluded.append((first, last))
+            else:
+                start, stop = max(start, first), min(stop, last)
+        for first, last in sorted(excluded):
+            found.append((start, min(stop, first)))
+            start = max(start, last)
+        found.append((start, stop))
+    apart: list[_Range] = []
+    for start, stop in sorted(each for each in found if each[0] < each[1]):
+        if apart and start <= apart[-1][1]:
+            start, stop = apart[-1][0], max(apart.pop()[1], stop)
+        apart.append((start, stop))
+    return apart
+
+
+def _ranges_of(*specifiers: str) -> list[list[_Range]]:
+    """The ranges each of the ``specifiers`` allows, to compare with one another. A release
+    is taken to have as many numbers as the longest version they name, and three at least."""
+
+    clauses = [_clauses(each) for each in specifiers]
+    named = [version for alternatives in clauses for each in alternatives for _, version, _ in each]
+    length = max([3, *(len(version.parts) for version in named)])
+    return [_ranges(alternatives, length) for alternatives in clauses]
+
+
+def _meet(ranges: list[_Range], others: list[_Range]) -> bool:
+    """Whether a version is in one of the ``ranges`` and in one of the ``others``. These are
+    in order and apart: of those that start before a range ends, the last goes furthest."""
+
+    for start, stop in ranges:
+        before = bisect_left(others, stop, key=itemgetter(0))
+        if before and others[before - 1][1] > start:
+            return True
+    return False
 
 
 @dataclass(frozen=True)
@@ -133,7 +199,7 @@ class Requirement:
         match = _REQUIREMENT.match(cleaned)
         if match is None or not match.group(1):
             return None
-        specifier = ",".join(part.strip() for part in match.group(3).split(",") if part.strip())
+        specifier = ",".join(" ".join(part.split()) for part in match.group(3).split(",") if part.strip())
         pinned = None
         clauses = [c for c in specifier.split(",") if c]
         if len(clauses) == 1 and clauses[0].startswith("==") and not clauses[0].endswith(".*"):
@@ -145,8 +211,17 @@ class Requirement:
 
         if self.pinned is not None:
             return self.pinned.satisfies(vulnerable)
-        candidates = [Version((0,)), *_lower_bounds(self.specifier), *_lower_bounds(vulnerable)]
-        return any(v.satisfies(self.specifier) and v.satisfies(vulnerable) for v in candidates)
+        return _meet(*_ranges_of(vulnerable, self.specifier))
+
+    def beside(self, refused: Requirement) -> Requirement:
+        """This requirement, or the version ``refused`` pins in a file its tools refuse:
+        nothing tells which one is installed."""
+
+        allowed = self.specifier if self.pinned is None else f"=={self.pinned}"
+        if refused.pinned is None or refused.pinned.satisfies(allowed):
+            return self
+        span = self.span if self.specifier else refused.span
+        return replace(self, specifier=f"{allowed} || =={refused.pinned}", span=span, pinned=None, locked=None)
 
 
 @dataclass(frozen=True)
@@ -313,11 +388,18 @@ class DependencyGraph:
         return self._dependents.get(normalize(name))
 
     def merge(self, other: DependencyGraph) -> DependencyGraph:
+        """The requirements of both, those of ``other``, one file's graph, narrowing these. A
+        file with an error narrows none: its tools refuse it, so what it pins is not known to
+        be installed, nor known not to be."""
+
         merged = dict(self._requirements)
         for name, requirement in other._requirements.items():
             current = merged.get(name)
             if current is None:
                 merged[name] = requirement
+                continue
+            if other.errors:
+                merged[name] = current.beside(requirement)
                 continue
             declared = current if current.specifier else requirement
             merged[name] = Requirement(
@@ -343,7 +425,8 @@ def parse_dependencies(source: SourceFile) -> DependencyGraph:
     if name == "pyproject.toml":
         return _parse_toml(source, _pyproject_requirements)
     if name in ("poetry.lock", "uv.lock"):
-        return _parse_toml(source, _lock_requirements, _lock_dependents)
+        uv = name == "uv.lock"
+        return _parse_toml(source, partial(_lock_requirements, uv=uv), partial(_lock_dependents, uv=uv))
     return DependencyGraph()
 
 
@@ -359,65 +442,136 @@ def _parse_requirements_txt(source: SourceFile) -> DependencyGraph:
     return DependencyGraph(found)
 
 
+# What a ``RecursionError`` of a parser says: its own text changes with the version of Python.
+TOO_DEEP = "nested too deeply for Python's parser"
+
+
 def _parse_toml(source: SourceFile, extract: Any, dependents: Any = None) -> DependencyGraph:
+    """The requirements ``extract`` finds in a TOML file. When its tools would refuse the
+    file, the graph says why, and holds what is well declared all the same."""
+
     try:
         data = tomllib.loads(source.text)
-    except tomllib.TOMLDecodeError as error:
+    except ValueError as error:  # not TOML, or an integer of more digits than Python converts
         return DependencyGraph(errors=(f"{source.source_id}: {error}",))
+    except RecursionError:
+        return DependencyGraph(errors=(f"{source.source_id}: {TOO_DEEP}",))
+    refused: list[str] = []
     found: dict[str, Requirement] = {}
-    for requirement in extract(data, source):
+    for requirement in extract(data, source, refused):
         found[requirement.name] = requirement
-    return DependencyGraph(found, dependents=None if dependents is None else dependents(data))
+    required_by = None if dependents is None else dependents(data, refused)
+    return DependencyGraph(found, tuple(f"{source.source_id}: {reason}" for reason in refused[:1]), required_by)
 
 
-def _pyproject_requirements(data: Mapping[str, Any], source: SourceFile) -> list[Requirement]:
+_Kind = TypeVar("_Kind", dict[str, Any], list[Any], str)
+_KINDS = {dict: "a table", list: "an array", str: "a string"}
+
+
+def _of(kind: type[_Kind], value: object, where: str, refused: list[str]) -> _Kind:
+    """``value``, which ``where`` holds, or an empty one of the ``kind`` the packaging
+    tools expect there: they refuse a file that holds another, as ``refused`` then says."""
+
+    if isinstance(value, kind):
+        return value
+    refused.append(f"{where} must be {_KINDS[kind]}")
+    return kind()
+
+
+def _pyproject_requirements(data: Mapping[str, Any], source: SourceFile, refused: list[str]) -> list[Requirement]:
     """The requirements ``pyproject.toml`` declares (PEP 621 and Poetry), each located at
     its own array element or key, which the position component checks, or given a file
     location when it cannot be placed."""
 
     positions = TomlPositions(source.text)
+    found: list[Requirement] = []
 
-    def declared(text: str, path: Pointer, value: object, optional: bool = False) -> Requirement | None:
+    def declare(text: str, path: Pointer, where: str, value: object, optional: bool) -> None:
         requirement = Requirement.parse(text, source.source_id, 1, optional)
         if requirement is None:
-            return None
+            refused.append(f"{where} names no package")
+            return
         place = positions.locate(path, value)
         location: Location = (
             SourceSpan(source.source_id, *place)
             if place is not None
-            else file_location(source.source_id, path, text)
+            else file_location(source.source_id, path, f"{path[-1]}{value}" if isinstance(value, list) else text)
         )
-        return replace(requirement, span=location)
+        found.append(replace(requirement, span=location))
 
-    found: list[Requirement | None] = []
-    project = data.get("project", {})
-    for index, text in enumerate(project.get("dependencies", []) or []):
-        found.append(declared(text, ("project", "dependencies", index), text))
-    for group, texts in (project.get("optional-dependencies", {}) or {}).items():
-        for index, text in enumerate(texts or []):
-            found.append(declared(text, ("project", "optional-dependencies", group, index), text, True))
-    poetry = data.get("tool", {}).get("poetry", {})
+    project = _of(dict, data.get("project", {}), "project", refused)
+    groups = _of(dict, project.get("optional-dependencies", {}), "project.optional-dependencies", refused)
+    arrays: list[tuple[tuple[str, ...], object, bool]] = [
+        (("project", "dependencies"), project.get("dependencies", []), False),
+        *((("project", "optional-dependencies", group), texts, True) for group, texts in groups.items()),
+    ]
+    for path, texts, optional in arrays:
+        for index, text in enumerate(_of(list, texts, ".".join(path), refused)):
+            where = f"{'.'.join(path)}[{index}]"
+            declare(_of(str, text, where, refused), (*path, index), where, text, optional)
+    tool = _of(dict, data.get("tool", {}), "tool", refused)
+    poetry = _of(dict, tool.get("poetry", {}), "tool.poetry", refused)
     for section, optional in (("dependencies", False), ("dev-dependencies", True)):
-        for name, spec in (poetry.get(section, {}) or {}).items():
+        for name, spec in _of(dict, poetry.get(section, {}), f"tool.poetry.{section}", refused).items():
             if normalize(name) == "python":
                 continue
-            specifier = spec.get("version", "") if isinstance(spec, dict) else str(spec)
-            if specifier == "*":
-                specifier = ""
-            found.append(declared(f"{name}{specifier}", ("tool", "poetry", section, name), spec, optional))
-    return [requirement for requirement in found if requirement is not None]
+            where = f"tool.poetry.{section}.{name}"
+            specifier = _poetry_specifier(spec, where, refused)
+            declare(f"{name}{specifier}", ("tool", "poetry", section, name), where, spec, optional)
+    return found
 
 
-def _lock_requirements(data: Mapping[str, Any], source: SourceFile) -> list[Requirement]:
+def _poetry_specifier(spec: object, where: str, refused: list[str]) -> str:
+    """The versions Poetry's ``spec`` allows. An array holds a constraint for each of several
+    environments: any version."""
+
+    if isinstance(spec, list):
+        for index, each in enumerate(spec):
+            _constraint(each, f"{where}[{index}]", refused)
+        return ""
+    return _constraint(spec, where, refused)
+
+
+def _constraint(spec: object, where: str, refused: list[str]) -> str:
+    """The versions one constraint allows: a string, or the ``version`` of a table, any when
+    it has none."""
+
+    if isinstance(spec, dict):
+        spec, where = spec.get("version", ""), f"{where}.version"
+    specifier = _of(str, spec, where, refused)
+    return "" if specifier == "*" else specifier
+
+
+def _named(value: object, where: str, refused: list[str], uv: bool) -> Iterator[tuple[int, dict[str, Any], str]]:
+    """Every table of the array ``where`` holds in a lock file: its index, itself and its
+    name, which uv checks and Poetry does not."""
+
+    for index, entry in enumerate(_of(list, value, where, refused)):
+        table = _of(dict, entry, f"{where}[{index}]", refused)
+        name = _of(str, table.get("name"), f"{where}[{index}].name", refused)
+        if uv and _NAME.fullmatch(name) is None:
+            refused.append(f"{where}[{index}].name must be a package name")
+        elif name:
+            yield index, table, name
+
+
+def _lock_requirements(
+    data: Mapping[str, Any], source: SourceFile, refused: list[str], uv: bool
+) -> list[Requirement]:
     """The packages a lock file pins, each located at the ``name`` of its own
-    ``[[package]]`` entry, which the position component checks."""
+    ``[[package]]`` entry, which the position component checks. One whose version its tool
+    refuses may be at any."""
 
     found: list[Requirement] = []
     positions = TomlPositions(source.text)
-    for index, package in enumerate(data.get("package", []) or []):
-        name, version = package.get("name"), package.get("version")
-        if not isinstance(name, str) or not isinstance(version, str):
-            continue
+    for index, package, name in _named(data.get("package", []), "package", refused, uv):
+        origin = _of(dict, package.get("source", None if uv else {}), f"package[{index}].source", refused)
+        version = package.get("version")
+        if uv and version is None and origin and "registry" not in origin:
+            continue  # uv may leave out the version of a package that no index gives
+        if not isinstance(version, str) or _PEP_440.fullmatch(version) is None:
+            refused.append(f"package[{index}].version must be a version")
+            version = None
         path = ("package", index, "name")
         place = positions.locate(path, name)
         location: Location = (
@@ -425,56 +579,50 @@ def _lock_requirements(data: Mapping[str, Any], source: SourceFile) -> list[Requ
             if place is not None
             else file_location(source.source_id, path, name)
         )
-        found.append(
-            Requirement(normalize(name), "", location, Version.parse(version), locked=version)
-        )
+        pinned = None if version is None else Version.parse(version)
+        found.append(Requirement(normalize(name), "", location, pinned, locked=version))
     return found
 
 
-def _lock_dependents(data: Mapping[str, Any]) -> dict[str, frozenset[str]]:
+def _lock_dependents(data: Mapping[str, Any], refused: list[str], uv: bool) -> dict[str, frozenset[str]]:
     """For every package a lock file lists or requires, the other locked packages that
     require it, optional extras and development groups included. The project's own
     packages — uv's editable or virtual sources inside the project — are not others."""
 
     dependents: dict[str, set[str]] = {}
-    for package in data.get("package", []) or []:
-        name = package.get("name")
-        if not isinstance(name, str):
-            continue
+    for index, package, name in _named(data.get("package", []), "package", refused, uv):
+        where = f"package[{index}]"
         dependents.setdefault(normalize(name), set())
-        own = _is_project_package(package)
-        for dependency in _locked_dependencies(package):
-            found = dependents.setdefault(dependency, set())
+        own = uv and _is_project_package(package, f"{where}.source", refused)
+        for dependency in (_uv_dependencies if uv else _poetry_dependencies)(package, where, refused):
+            found = dependents.setdefault(normalize(dependency), set())
             if not own:
                 found.add(normalize(name))
     return {name: frozenset(found) for name, found in dependents.items()}
 
 
-def _locked_dependencies(package: Mapping[str, Any]) -> Iterator[str]:
-    declared = package.get("dependencies") or []
-    if isinstance(declared, Mapping):  # poetry.lock: ``name = specifier``, optional ones too
-        yield from (normalize(str(name)) for name in declared)
-        return
-    groups = (
-        declared,
-        *(package.get("optional-dependencies") or {}).values(),
-        *(package.get("dev-dependencies") or {}).values(),
-    )
-    for group in groups:
-        for entry in group or []:
-            if isinstance(entry, Mapping) and isinstance(entry.get("name"), str):
-                yield normalize(entry["name"])
+def _poetry_dependencies(package: Mapping[str, Any], where: str, refused: list[str]) -> Iterator[str]:
+    """What ``package`` requires, as ``name = specifier``, optional dependencies too."""
+
+    yield from _of(dict, package.get("dependencies", {}), f"{where}.dependencies", refused)
 
 
-def _is_project_package(package: Mapping[str, Any]) -> bool:
-    source = package.get("source")
-    if not isinstance(source, Mapping):
-        return False
-    path = source.get("editable", source.get("virtual"))
-    if not isinstance(path, str):
-        return False
+def _uv_dependencies(package: Mapping[str, Any], where: str, refused: list[str]) -> Iterator[str]:
+    arrays = {f"{where}.dependencies": package.get("dependencies", [])}
+    for section in ("optional-dependencies", "dev-dependencies"):
+        for group, entries in _of(dict, package.get(section, {}), f"{where}.{section}", refused).items():
+            arrays[f"{where}.{section}.{group}"] = entries
+    for array, entries in arrays.items():
+        for _, _, name in _named(entries, array, refused, uv=True):
+            yield name
+
+
+def _is_project_package(package: Mapping[str, Any], where: str, refused: list[str]) -> bool:
+    source = _of(dict, package.get("source", {}), where, refused)
+    kind = "editable" if "editable" in source else "virtual"
+    path = _of(str, source.get(kind, ""), f"{where}.{kind}", refused)
     location = PurePosixPath(path)
-    return not location.is_absolute() and ".." not in location.parts
+    return bool(path) and not location.is_absolute() and ".." not in location.parts
 
 
 class DependencyAnalysis(Analysis[DependencyGraph]):

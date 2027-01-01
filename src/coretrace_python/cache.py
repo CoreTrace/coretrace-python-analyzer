@@ -88,7 +88,7 @@ class CachedModule:
 def fingerprint(*parts: str) -> str:
     digest = hashlib.sha256()
     for part in parts:
-        digest.update(part.encode("utf-8"))
+        digest.update(part.encode("utf-8", "surrogatepass"))  # a file name may be in no encoding
         digest.update(b"\0")
     return digest.hexdigest()
 

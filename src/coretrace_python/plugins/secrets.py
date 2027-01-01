@@ -34,8 +34,20 @@ from coretrace_python.hir import nodes
 from coretrace_python.hir.visitors import Node, children
 from coretrace_python.interprocedural import discover_files
 from coretrace_python.plugins.api import Plugin, PluginContext
-from coretrace_python.source import Location, SourceId, SourceSpan, decode_text, lines_of
-from coretrace_python.source.positions import JsonPositions, Pointer, TomlPositions, file_location
+from coretrace_python.source import (
+    FileLocation,
+    Location,
+    SourceId,
+    SourceSpan,
+    decode_text,
+    lines_of,
+)
+from coretrace_python.source.positions import (
+    JsonPositions,
+    TomlPositions,
+    pointer_text,
+    text_digest,
+)
 
 # A value, the name it is bound to, where it is, and its enclosing function. A value of
 # a JSON or TOML file whose line cannot be established is at a file location.
@@ -363,7 +375,8 @@ _NPM_NAME_MAPS = frozenset(
 def config_literals(root: Path) -> Iterator[Literal]:
     """Every string value of the configuration files under ``root`` with the key it is
     bound to: ``.env``, YAML, TOML, JSON, INI and properties files, decoded by their
-    byte order mark. Python files are left to ``literals``."""
+    byte order mark. Python files are left to ``literals``. A TOML or JSON file that
+    Python does not parse is left out."""
 
     for path in discover_files(root):
         if not (path.suffix in CONFIG_SUFFIXES or path.name.startswith(".env")):
@@ -388,14 +401,15 @@ def config_literals(root: Path) -> Iterator[Literal]:
 def _load_json(text: str) -> object:
     try:
         return json.loads(text)
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
 
 
 def _load_toml(text: str) -> object:
     try:
         return tomllib.loads(text)
-    except tomllib.TOMLDecodeError:
+    # A ``ValueError`` is text that is not TOML, or an integer of more digits than Python converts.
+    except (ValueError, RecursionError):
         return None
 
 
@@ -407,25 +421,48 @@ def _structured(
 ) -> Iterator[Literal]:
     """Every string value of ``data`` with its key, where ``positions`` places it from
     its structural path, except that a value directly under one of ``name_maps`` is
-    bound to no name: its key names a package or a command."""
+    bound to no name: its key names a package or a command.
 
-    def walk(node: object, path: Pointer, key: str | None, named: bool = True) -> Iterator[Literal]:
-        if isinstance(node, dict):
-            for name, value in node.items():
-                yield from walk(value, (*path, str(name)), str(name), key not in name_maps)
-        elif isinstance(node, list):
-            for index, item in enumerate(node):
-                yield from walk(item, (*path, index), key, named)
-        elif isinstance(node, str) and key is not None:
-            place = positions.locate(path, node)
-            location: Location = (
-                SourceSpan(source, *place)
-                if place is not None
-                else file_location(source, path, node)
-            )
-            yield node, key if named else None, location, None
+    A file may nest its values deeper than Python's stack holds: the containers open on
+    the way to a value are kept in a list, not in calls. Their pointer is kept too, since
+    a file may hold a million values below thousands of keys."""
 
-    yield from walk(data, (), None)
+    # What is left of each open container, and the length of the pointer of the one around it.
+    opened = [(_members(data, None, True, name_maps), 0)]
+    path: list[str | int] = []
+    pointer = ""
+    while opened:
+        for part, value, key, named in opened[-1][0]:
+            if isinstance(value, (dict, list)):
+                opened.append((_members(value, key, named, name_maps), len(pointer)))
+                path.append(part)
+                pointer += pointer_text((part,))
+                break
+            if isinstance(value, str) and key is not None:
+                place = positions.locate((*path, part), value)
+                location: Location = (
+                    SourceSpan(source, *place)
+                    if place is not None
+                    else FileLocation(source, pointer + pointer_text((part,)), text_digest(value))
+                )
+                yield value, key if named else None, location, None
+        else:
+            pointer = pointer[: opened.pop()[1]]
+            del path[-1:]
+
+
+def _members(
+    node: object, key: str | None, named: bool, name_maps: frozenset[str]
+) -> Iterator[tuple[str | int, object, str | None, bool]]:
+    """What a table or an array bound to ``key`` holds: the part each value adds to the
+    path, the value, the key it is bound to, and whether that key names it."""
+
+    if isinstance(node, dict):
+        for name, value in node.items():
+            yield str(name), value, str(name), key not in name_maps
+    elif isinstance(node, list):
+        for index, item in enumerate(node):
+            yield index, item, key, named
 
 
 def _pairs(source: SourceId, text: str) -> Iterator[Literal]:

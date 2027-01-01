@@ -134,6 +134,42 @@
 
 - A `pyproject.toml` that is not valid TOML no longer stops the check of a directory with
   a `ValueError`: it is reported as a `syntax-error`, and the modules are still analysed.
+- A `pyproject.toml`, `poetry.lock` or `uv.lock` that is valid TOML but holds a value of
+  another kind than its tool reads, such as `project = "x"`, dependencies that are a table
+  or a requirement that is a number, or a locked version that is none, no longer stops the
+  check, nor passes in silence: a `syntax-error` names one such value, so a check without
+  `--fail-on` now fails there. What the file declares well is still read, but narrows no
+  requirement of another one, since what it pins may not be what is installed: a version it
+  pins is checked beside those the others allow.
+- A requirement of a `pyproject.toml` written over several lines, as uv and Poetry read it,
+  is no longer left out.
+- A requirement that leaves out the version it names, `foo>1.0`, is reported when a flaw
+  affects the versions right after it, such as one fixed in 1.1. So is a pinned version
+  when the series affected is written with more numbers: `foo==2` is in `==2.0.*`.
+- A dependency, policy or advisory file that Python cannot parse or decode, such as one
+  nested too deep or with an integer of more than 4300 digits, is reported as a
+  `syntax-error`, and a configuration file is left out of the search for secrets. Most of
+  them stopped the check of the whole project. A version of that many digits is compared as
+  any other.
+- A link that cannot be followed, to itself or into a directory the user may not enter, no
+  longer stops the check, nor passes in silence: a module, a dependency, policy or advisory
+  file that is one is reported as unreadable, and a configuration file or a template is left
+  out. The modules beside an `__init__.py` that is one keep the name of their package, so
+  calls into them are followed. A link that leads nowhere is no file, as before.
+- A file given with `--policy` that is not there is reported as a `syntax-error`: the check
+  applied no rule and did not say so. A `--policy` or an `--advisories` that names a file
+  the check also reads no longer stops it, for a dependency file, nor has it analysed as
+  empty, for a module.
+- The note of a dependency file whose path holds a colon is placed on that file.
+- The text report writes what is not printable in a name or a value as an escape, `\ud800` or
+  `\n`. One character that no encoding writes, in a file name or a secret, stopped the report
+  of the whole project, and a line break in a key could write lines of its own.
+- A path given to the command that the system cannot follow is an error, with exit status 2.
+- The search for the package a module is in ends at the root of the file system: with an
+  `__init__.py` there, as in a container whose project is at `/`, the check never ended.
+- `--vex` no longer states `not_affected` beside a dependency file that could not be read in
+  full: what it declares may require the package. The statement is `under_investigation`, and
+  names the file.
 
 ## 0.25.0 (2026-11-01)
 

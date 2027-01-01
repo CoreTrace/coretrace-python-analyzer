@@ -9,6 +9,8 @@ from __future__ import annotations
 import re
 from pathlib import Path, PurePosixPath
 
+from coretrace_python.source import resolved
+
 TEST = "test"
 VENDORED = "vendored"
 
@@ -52,6 +54,6 @@ def path_in_project(source_id: object, root: Path | None) -> str | None:
     if root is None:
         return Path(str(source_id)).as_posix()
     try:
-        return Path(str(source_id)).resolve().relative_to(root.resolve()).as_posix()
+        return resolved(str(source_id)).relative_to(root.resolve()).as_posix()
     except ValueError:
         return None

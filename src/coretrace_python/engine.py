@@ -129,7 +129,15 @@ from coretrace_python.semantic import SEMANTIC_ANALYSES
 from coretrace_python.semantic.imports import ImportAnalysis, ImportResolutionError, ImportTable
 from coretrace_python.semantic.scopes import ScopeAnalysis, ScopeError
 from coretrace_python.semantic.symbols import MembersAnalysis, SymbolAnalysis, SymbolId
-from coretrace_python.source import SourceFile, SourceId, SourceManager, SourceSpan, decode_text
+from coretrace_python.source import (
+    SourceFile,
+    SourceId,
+    SourceManager,
+    SourceSpan,
+    decode_text,
+    holds_file,
+    resolved,
+)
 from coretrace_python.taint import (
     EntryPoint,
     EntryPointAnalysis,
@@ -410,13 +418,18 @@ def analyze_file(source: SourceFile, plugin_roots: Sequence[Path], root: Path | 
     return FileAnalysis(kept, coverage, suppressed, rule_descriptions(loaded.plugin for loaded in registry))
 
 
+def _dependency_files(root: Path) -> list[Path]:
+    """Where the dependency files of ``root`` are, or would be."""
+
+    return sorted(root.glob("requirements*.txt")) + [root / name for name in DEPENDENCY_FILES]
+
+
 def resolve_dependencies(root: Path, sources: SourceManager) -> DependencyGraph:
     """The requirements declared or pinned by the dependency files at ``root`` (§26)."""
 
     graph = DependencyGraph()
-    candidates = sorted(root.glob("requirements*.txt")) + [root / name for name in DEPENDENCY_FILES]
-    for path in candidates:
-        if not path.is_file():
+    for path in _dependency_files(root):
+        if not holds_file(path):
             continue
         try:
             text = decode_text(path.read_bytes())
@@ -472,40 +485,43 @@ def analyze_project(
     # read from (manifests, configuration, advisories, policy) must be named the same way,
     # or the reports and baselines would see it relative to the working directory (#206).
     root = root.resolve()
-    advisory_files = [path.resolve() for path in advisory_files]
-    policy_file = None if policy_file is None else policy_file.resolve()
+    advisory_files = [resolved(path) for path in advisory_files]
+    policy_file = None if policy_file is None else resolved(policy_file)
     sources = SourceManager()
     findings: list[Finding] = []
     dependencies = resolve_dependencies(root, sources)
+    dependency_files = _dependency_files(root)
     for error in dependencies.errors:
-        findings.append(_note("syntax-error", error, _registered(sources, error.split(":")[0]), 1))
+        # An error starts with the path of its file, which may hold colons too.
+        path = next((path for path in dependency_files if error.startswith(f"{path}: ")), root)
+        findings.append(_note("syntax-error", error, SourceId(str(path)), 1))
     advisory_paths = _advisory_paths(root, advisory_files)
     file_advisories: list[tuple[Path, tuple[Advisory, ...]]] = []
     for path in advisory_paths:
         try:
             file_advisories.append((path, load_advisories(path)))
         except AdvisoryFileError as error:
-            findings.append(_note("syntax-error", str(error), sources.add_source(str(path), ""), 1))
+            findings.append(_note("syntax-error", str(error), SourceId(str(path)), 1))
     policy = Policy()
     policy_path = policy_file if policy_file is not None else root / POLICY_FILE
-    if policy_path.is_file():
+    if policy_file is not None or holds_file(policy_path):
         try:
             policy = load_policy(policy_path)
         except AdvisoryFileError as error:
-            findings.append(_note("syntax-error", str(error), sources.add_source(str(policy_path), ""), 1))
+            findings.append(_note("syntax-error", str(error), SourceId(str(policy_path)), 1))
     modules: dict[str, nodes.Module] = {}
     files: dict[str, SourceFile] = {}
     unreadable: list[tuple[Path, str]] = []
     coverage: list[FileCoverage] = []
     named = name_modules(root, discover_sources(root, sources, unreadable))
     for path, reason in unreadable:
-        findings.append(_note("syntax-error", f"{path}: {reason}", sources.add_source(str(path), ""), 1))
+        findings.append(_note("syntax-error", f"{path}: {reason}", SourceId(str(path)), 1))
         coverage.append(FileCoverage(str(path), "unreadable", 0, 0))
     for name, source in named.items():
         try:
             modules[name] = build_hir(source)
         except (ParseError, HIRBuildError) as error:
-            findings.append(_note("syntax-error", str(error), source, 1))
+            findings.append(_note("syntax-error", str(error), source.source_id, 1))
             coverage.append(FileCoverage(str(source.source_id), "syntax-error", 0, 0))
             continue
         files[name] = source
@@ -533,7 +549,7 @@ def analyze_project(
         try:
             imports[name] = manager.get(ImportAnalysis)
         except (ImportResolutionError, ScopeError) as error:
-            findings.append(_note("syntax-error", str(error), files[name], 1))
+            findings.append(_note("syntax-error", str(error), files[name].source_id, 1))
             coverage.append(FileCoverage(str(files[name].source_id), "syntax-error", 0, 0))
             continue
         analysable[name] = manager
@@ -795,7 +811,7 @@ def _located(path: Path, root: Path) -> str:
     """``path`` relative to ``root``, POSIX style, when it lies under it."""
 
     try:
-        return path.resolve().relative_to(root.resolve()).as_posix()
+        return resolved(path).relative_to(root.resolve()).as_posix()
     except ValueError:
         return str(path)
 
@@ -832,7 +848,7 @@ def _advisory_paths(root: Path, advisory_files: Sequence[Path]) -> tuple[Path, .
     """The advisory file at ``root``, when present, then the explicit ones."""
 
     default = root / ADVISORY_FILE
-    return (*([default] if default.is_file() else []), *advisory_files)
+    return (*([default] if holds_file(default) else []), *advisory_files)
 
 
 def _shared_names(graph: ModuleGraph) -> dict[str, list[str]]:
@@ -867,12 +883,12 @@ def _ambiguity_notes(graph: ModuleGraph, shared: Mapping[str, list[str]], root: 
                 f"python.{import_name}.* may name a function of either, and an import of "
                 f"'{import_name}' resolves only from its own root"
             )
-            notes.append(_note("ambiguous-module", message, graph.source(name), 1))
+            notes.append(_note("ambiguous-module", message, graph.source(name).source_id, 1))
     for name in graph.modules:
         for import_name in sorted(graph.unresolved(name)):
             candidates = " or ".join(located(other) for other in having[import_name])
             message = f"'{import_name}' imported here is {candidates}: calls into it are not followed"
-            notes.append(_note("ambiguous-module", message, graph.source(name), 1))
+            notes.append(_note("ambiguous-module", message, graph.source(name).source_id, 1))
     return notes
 
 
@@ -1267,23 +1283,13 @@ def _withdraw(findings: Sequence[Finding], facts: ParameterFacts) -> tuple[list[
     return kept, tuple(withdrawn)
 
 
-def _registered(sources: SourceManager, path: str) -> SourceFile:
-    """The source ``path`` names: the one already read, as a dependency file that did not
-    parse is, else an empty one to place a note on."""
-
-    try:
-        return sources.get(SourceId(path))
-    except KeyError:
-        return sources.add_source(path, "")
-
-
-def _note(rule_id: str, message: str, source: SourceFile, line: int) -> Finding:
+def _note(rule_id: str, message: str, source: SourceId, line: int) -> Finding:
     return Finding(
         rule_id=rule_id,
         message=message,
         severity=Severity.INFO,
         confidence=Confidence.HIGH,
-        span=SourceSpan(source.source_id, line, 1),
+        span=SourceSpan(source, line, 1),
     )
 
 

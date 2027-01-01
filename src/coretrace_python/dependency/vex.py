@@ -8,8 +8,9 @@ subcomponent of the project:
 - ``not_affected``, as ``vulnerable_code_not_in_execute_path``, only when the advisory is
   curated (it names entry points), no code of the project reaches them, every file and
   function was analysed, every template the project names was read when a template
-  filter can reach them, and a lock file shows that no other package requires the
-  vulnerable one, since the code of installed packages is not analysed;
+  filter can reach them, every dependency file was read in full, and a lock file shows
+  that no other package requires the vulnerable one, since the code of installed packages
+  is not analysed;
 - ``under_investigation`` otherwise, with the reason in its notes.
 """
 
@@ -17,6 +18,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
@@ -160,6 +162,12 @@ def _status(
         return _investigating(
             f"No code of the project reaches {entries}, but {package} is required by "
             f"{', '.join(sorted(required_by))}, whose code is not analysed.{ruled}"
+        )
+    if dependencies.errors:
+        unread = "; ".join(error.replace(f"{root}{os.sep}", "") for error in dependencies.errors)
+        return _investigating(
+            f"No code of the project reaches {entries}, but other installed packages may require "
+            f"{package}, as not every dependency file could be read in full ({unread}).{ruled}"
         )
     return {
         "status": "not_affected",

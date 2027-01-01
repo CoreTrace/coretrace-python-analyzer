@@ -291,7 +291,7 @@ def _value(written: str) -> object:
 
     try:
         return tomllib.loads(f"v = {written}")["v"]
-    except tomllib.TOMLDecodeError:
+    except (ValueError, RecursionError):  # not one, or nested deeper than is left of the stack
         return None
 
 
@@ -389,7 +389,7 @@ def _header_keys(written: str) -> tuple[str, ...] | None:
 
     try:
         table: object = tomllib.loads(f"[{written}]")
-    except tomllib.TOMLDecodeError:
+    except (ValueError, RecursionError):  # not one, or of more parts than Python reads
         return None
     keys: list[str] = []
     while isinstance(table, dict) and len(table) == 1:
