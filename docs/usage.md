@@ -87,8 +87,12 @@ is noted where it is written and not followed. Hidden directories, `node_modules
 (`requirements*.txt`, `pyproject.toml`, `poetry.lock`, `uv.lock`) are read into a
 dependency graph. When a TOML one holds a value of another kind than its tool reads, such
 as a requirement that is a number, or a locked version that is none, a `syntax-error` names
-one such value. What the file declares well is still read, but narrows no requirement of
-another file: a version it pins is checked beside those the others allow.
+one such value. So it does for a requirement that pip and uv refuse, `foo^1.0` under
+`[project]`, and for a constraint that Poetry refuses, `latest` or one in parentheses: the
+package may then be at any version. What the file declares well is still read, but narrows
+no requirement of another file: a version it pins is checked beside those the others allow.
+So are the versions of files that contradict each other, as a `requirements.txt` and a lock
+file that is out of date: either may be the one that is installed.
 Configuration files under the root (`.env`, YAML, TOML, JSON, INI, properties) are scanned
 for secrets, except one that is neither UTF-8 nor UTF-16 with its byte order mark, one
 above 8 MB, and a TOML or JSON file that Python does not parse. What Python parses is
@@ -349,7 +353,7 @@ sources and in configuration files.
 | `reachable-vulnerability` | A call in the project to an API the advisory affects, or a read of an entry point marked `read`. |
 | `exploitable-vulnerability` | Attacker-controlled data reaches such a call. Critical. |
 | `denied-dependency` | A package the policy denies. |
-| `unpinned-dependency` | A requirement without an exact pin when the policy requires pins. |
+| `unpinned-dependency` | A requirement without an exact pin, or a package that a requirements file installs from a URL that does not name it, when the policy requires pins. |
 
 ## Suppressing a finding
 
@@ -592,6 +596,25 @@ affected APIs that feed reachability and correlation:
   ]
 }
 ```
+
+The versions a requirement allows are read as the tool that installs it reads them: the
+specifiers of PEP 440 and, for Poetry, also a version alone, which is that version, `^`,
+`~`, clauses separated by spaces, alternatives separated by `|` or `||`, and an array,
+which allows what each of its constraints does. A pre-release, a post-release or a local
+version counts as the release it belongs to. A line of a requirements file that installs
+from a URL or a path, with `-e` or not, is the package its `#egg=` names, at the version
+given there or at any, or the one the name of a wheel gives, at its version. A pin to a
+variable, `foo==${VERSION}`, allows any version.
+
+When several tables of a `pyproject.toml` declare a package, the first decides its versions:
+`[project]`, then its extras, then Poetry's tables. The versions the others ask for count
+when another file asks for different ones. When one table declares a package several times,
+for several versions of Python for instance, the versions of all count. Those without a marker,
+or with the same one, apply together, as `good>=2` and `good<5` do. Only the last
+declaration counts when each is a pin, and in a requirements file or a lock file. A package
+declared elsewhere is not known: in `setup.py`, `setup.cfg`, `[dependency-groups]`,
+`[tool.uv]`, a Poetry group, or a requirements file that is not at the root or has another
+name.
 
 `affected_symbols` are the functions the fix changed; `entry_points` the public APIs
 through which a project reaches them, each with the justification that ties it to the

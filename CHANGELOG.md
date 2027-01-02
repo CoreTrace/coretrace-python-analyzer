@@ -170,6 +170,39 @@
 - `--vex` no longer states `not_affected` beside a dependency file that could not be read in
   full: what it declares may require the package. The statement is `under_investigation`, and
   names the file.
+- The versions a Poetry constraint allows are those Poetry installs, so
+  `vulnerable-dependency` no longer reports a package for versions it excludes. A version
+  alone, `foo = "1.2.3"`, is that version of `foo`: it was read as a package named
+  `foo1-2-3`, whose vulnerabilities were missed and which the bill of materials listed.
+  `~1.2` allows the 1.2 releases only. Clauses may be separated by spaces, alternatives by
+  `|` or `||`, and an array allows what each of its constraints does.
+- So are the versions of any specifier: those in parentheses, `foo (>=1,<2)`, those `!=1.*`
+  leaves, and those written with a leading `v` or an epoch.
+- A requirement of a requirements file is read to the end of its continued lines, and up to
+  its options, such as `--hash`: a range followed by a backslash or by an option allowed any
+  version. A line that installs from a URL or a path is no longer read as a package named
+  `https`, `git` or `file`: it is the package its `#egg=` names, if any.
+- So is a line that `-e` begins, which was passed over, and a wheel is the package its name
+  gives, at its version. `foo==${VERSION}` allows any version of `foo`, and no longer counts
+  as pinned: it was read as the version 0, which many advisories do not name.
+- The bill of materials gives the versions of a requirement and nothing else of it: the URL of
+  `foo @ https://user:password@host/foo.zip` was there with its password, and so was any line
+  of a file that a `requirements*.txt` is a link to. The alerts leave the password out.
+- With `require_pinned = true`, a URL that does not name its package is reported as an
+  `unpinned-dependency` after `-e` too. The message no longer quotes the URL, which may hold
+  a password.
+- `vulnerable-dependency` no longer reports a package of `[project]` for versions it excludes
+  because Poetry's entry or an extra names it again without a version, as
+  `good = { source = "private" }` or `good[fast]` beside `good>=2.5`. The first table that
+  declares a package decides, where the last one did. The versions `[project]` allows for each
+  environment all count, where only the last ones did, and its requirements for one environment
+  apply together: `["good>=2", "good<5"]` allows no version before 2, which was reported.
+- When the versions two files allow have none in common, as `foo==1.0` in a
+  `requirements.txt` beside foo 2.0 in a lock file, both count. The last file read decided
+  alone, and withdrew the alert on the version another one installs.
+- A requirement of `[project]` that pip and uv refuse, such as `foo^1.0`, and a constraint
+  that Poetry refuses, such as `latest`, are reported as a `syntax-error`. The package is
+  checked at any version.
 
 ## 0.25.0 (2026-11-01)
 

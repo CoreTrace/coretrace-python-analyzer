@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 from typing import ClassVar
 
@@ -9,6 +10,9 @@ from coretrace_python.analysis import AnyAnalysis
 from coretrace_python.dependency import DependencyAnalysis
 from coretrace_python.findings import Confidence, Finding, RuleDescription, Severity
 from coretrace_python.plugins import ProjectContext, ProjectPlugin
+
+# A URL, and not a path, which a letter may start too: ``C:\vendor``.
+_URL = re.compile(r"[A-Za-z][A-Za-z0-9+.-]+:")
 
 
 class DependencyPolicyPlugin(ProjectPlugin):
@@ -53,4 +57,12 @@ class DependencyPolicyPlugin(ProjectPlugin):
                         metadata,
                     )
                 )
+        if ctx.policy.require_pinned:
+            # The URL is left out: it may hold a password, and what it leads to may change.
+            message = "a package installed from a URL that does not name it is not pinned to one version"
+            findings.extend(
+                Finding("unpinned-dependency", message, Severity.LOW, Confidence.HIGH, package.span)
+                for package in ctx.dependencies.unnamed
+                if _URL.match(package.location)
+            )
         return findings
